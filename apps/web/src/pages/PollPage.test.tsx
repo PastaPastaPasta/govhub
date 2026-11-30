@@ -89,7 +89,15 @@ describe('the close time of a multiple choice vote', () => {
     expect(q(el, 'add-choice-open')).toBeNull();
     // the tally is still shown
     expect(el.querySelectorAll('[data-testid="poll-choice"]')).toHaveLength(3);
+    // while Retry reads, the tally stays and still no choice is offered
+    let answer!: (m: Map<string, number>) => void;
+    openChoices.mockImplementationOnce(() => new Promise((r) => (answer = r)));
     await click(q(el, 'read-retry') as HTMLButtonElement);
+    await settle();
+    expect(q(el, 'ends-rereading')).not.toBeNull();
+    expect(el.querySelectorAll('[data-testid="poll-choice"]')).toHaveLength(3);
+    expect(q(el, 'add-choice-open')).toBeNull();
+    answer(await fixtureDecisions().openChoices());
     await settle();
     expect(openChoices.mock.calls.at(-1)).toEqual([true]);
     expect(q(el, 'read-error')).toBeNull();
@@ -116,8 +124,21 @@ describe('adding a choice', () => {
     await unmount();
   });
 
-  it('a plain refusal leaves the button for another try', async () => {
-    hold.write = async () => Promise.reject(new Error('Document already present'));
+  it('locks on the type of the error, not its words', async () => {
+    hold.write = async () => Promise.reject(new UnconfirmedWriteError('Platform answered too late'));
+    const { el, unmount } = await mount(`/polls/${OPEN_MC}`);
+    await settle();
+    await click(q(el, 'add-choice-open') as HTMLButtonElement);
+    await settle();
+    await type(q(el, 'add-choice-title') as HTMLInputElement, 'Porto');
+    await click(q(el, 'add-choice-send') as HTMLButtonElement);
+    await settle();
+    expect(q(el, 'add-choice-send')).toBeNull();
+    await unmount();
+  });
+
+  it('a plain refusal leaves the button for another try, even when its words say it may still appear', async () => {
+    hold.write = async () => Promise.reject(new Error('Document already present; it may still appear'));
     const { el, unmount } = await mount(`/polls/${OPEN_MC}`);
     await settle();
     await click(q(el, 'add-choice-open') as HTMLButtonElement);
@@ -127,6 +148,7 @@ describe('adding a choice', () => {
     await settle();
     expect(q(el, 'add-choice-send')).not.toBeNull();
     expect(q(el, 'write-error')!.textContent).toMatch(/already present/);
+    expect(q(el, 'add-choice')!.textContent).not.toMatch(/It may still have been added/);
     await unmount();
   });
 });

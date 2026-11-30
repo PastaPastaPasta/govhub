@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { bytesToHex, concatBytes, identifierBytes, randomBytes, sha256d, toBase58 } from '../src/bytes.ts';
 import { classifySend, createEvoPlatform, nonceConsumed } from '../src/evo.ts';
 import { publicKeyOf } from '../src/keys.ts';
-import type { DocValue, DocumentWrite, SigningKey } from '../src/platform.ts';
+import { UnconfirmedWriteError, type DocValue, type DocumentWrite, type SigningKey } from '../src/platform.ts';
 
 const owner = toBase58(randomBytes(32));
 const contract = toBase58(randomBytes(32));
@@ -445,7 +445,8 @@ describe('writeDocument: spent nonces', () => {
   it('a create whose nonce is not proved spent by someone else is never signed again (no second document)', async () => {
     // our first send lands but reports a timeout; every doc read lags behind it, so the writer cannot prove ours did not land
     const c = chain({ send: (n) => (n === 0 ? { after: timeout() } : undefined), read: (k) => (k === 'doc' ? 1 : 0) });
-    await expect(write(c, create())).rejects.toThrow(/did not confirm/);
+    // typed: the poll forms lock on the class, never on these words
+    await expect(write(c, create())).rejects.toBeInstanceOf(UnconfirmedWriteError);
     expect(c.log.signs).toBe(1);
     expect(c.tip().docs.size).toBe(1);
   });
