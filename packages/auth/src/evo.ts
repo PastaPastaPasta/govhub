@@ -64,6 +64,16 @@ export type SendOutcome = 'future' | 'past' | 'lag' | 'ambiguous' | 'refused';
 const LOCAL_KINDS = new Set(['InvalidArgument', 'SerializationError', 'Config', 'NonceOverflow', 'NotImplemented', 'MissingDependency']);
 /** A consensus refusal: this transition was validated and refused. (A local SDK error can come after the transition executed.) */
 const consensusRefusal = (e: unknown) => errCode(e) >= 10000 || (e as { name?: unknown } | null)?.name === 'StateTransitionBroadcastError';
+/**
+ * A node that does not serve the contract yet (behind the network's protocol version) refused before executing (#90): consensus code
+ * 10400 "Data Contract … is not present", or, without a consensus code, the same words or the query layer's "contract not found".
+ */
+const contractNotServed = (e: unknown): boolean => {
+  const code = errCode(e);
+  if (code === 10400) return true;
+  return code === -1 && (/data contract \S+ is not present/i.test(errText(e)) || LAGGING_NODE.test(errText(e)));
+};
+
 export function classifySend(e: unknown): SendOutcome {
   const m = errText(e);
   const code = errCode(e);
@@ -71,8 +81,7 @@ export function classifySend(e: unknown): SendOutcome {
   if (/nonce too far in future/i.test(m)) return 'future';
   if (/nonce (already present (in past|at tip)|too far in past)/i.test(m)) return 'past';
   if (code === 40101 || /\b40101\b|document not found/i.test(m)) return 'lag';
-  // 10400: a node that does not serve the contract yet (behind the network's protocol version) refuses before executing (#90)
-  if (code === 10400 || /\b10400\b|data contract \S+ is not present/i.test(m) || LAGGING_NODE.test(m)) return 'lag';
+  if (contractNotServed(e)) return 'lag';
   if (code >= 10000 || name === 'StateTransitionBroadcastError' || LOCAL_KINDS.has(String(name))) return 'refused';
   return 'ambiguous';
 }
@@ -464,6 +473,7 @@ export function createEvoPlatform(evo: EvoModule, sdk: Sdk, network: Network, op
     let nonce = (first.hit.raw & NONCE_VALUE) + 1n;
     let st = sign(nonce);
     let sent = false; // an earlier send of ours may have executed
+    let neverServed = true; // every attempt was refused by nodes not serving the contract: nothing executed
     let held: Promise<unknown> | null = null; // the SDK may still hold `st` after a proved read settled the write
     try {
       for (let i = 0; i < MAX_SENDS && (i === 0 || now() < deadline); i++) {
@@ -474,6 +484,7 @@ export function createEvoPlatform(evo: EvoModule, sdk: Sdk, network: Network, op
           return plan.result();
         } catch (e) {
           last = e;
+          if (!contractNotServed(e)) neverServed = false;
           const outcome = classifySend(e);
           if (outcome === 'refused') {
             // Only a consensus refusal of a first send is final without a read: a local SDK error can follow an execution.
@@ -512,6 +523,8 @@ export function createEvoPlatform(evo: EvoModule, sdk: Sdk, network: Network, op
         }
       }
       if (await settled()) return plan.result();
+      // nothing executed anywhere: Platform's own refusal, not "may still appear"
+      if (neverServed && last) throw last;
       throw unconfirmed();
     } finally {
       const signed = st;

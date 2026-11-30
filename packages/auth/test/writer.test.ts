@@ -243,6 +243,9 @@ describe('nonce rules', () => {
     // a node that does not serve the contract yet (#90): its consensus refusal, or the query layer's InvalidArgument
     expect(classifySend(err('Data Contract 3iNyoNwjCTkb7XS3RHyWUtLx7pgC6AFAEQNNDHzxqngF is not present', 10400, 'StateTransitionBroadcastError'))).toBe('lag');
     expect(classifySend(err('contract not found error: contract not found when querying from value with contract info', -1, 'InvalidArgument'))).toBe('lag');
+    // only those: a consensus refusal that merely mentions the words or the number stays a refusal
+    expect(classifySend(err('Insufficient identity balance 10400 required 20000', 40500, 'StateTransitionBroadcastError'))).toBe('refused');
+    expect(classifySend(err('Data contract not found for id: x', 40008, 'StateTransitionBroadcastError'))).toBe('refused');
     expect(classifySend(err('Duplicate unique index', 40105, 'StateTransitionBroadcastError'))).toBe('refused');
     expect(classifySend(timeout())).toBe('ambiguous');
     expect(classifySend(err('execution not proved', -1, 'ExecutionNotProved'))).toBe('ambiguous');
@@ -355,6 +358,14 @@ describe('writeDocument: funded creates on nodes behind the protocol (#90)', () 
     expect(c.log.fundReads).toBe(1);
     expect(c.log.signs).toBe(0);
     expect(c.log.sends).toHaveLength(0);
+  });
+
+  it('refused by every node for lack of the contract: Platform\'s own error, not "may still appear" (nothing executed)', async () => {
+    const notPresent = err(`Data Contract ${contract} is not present`, 10400, 'StateTransitionBroadcastError');
+    const c = chain({ version: 15, fund: () => undefined, send: () => ({ before: notPresent }) });
+    await expect(write(c, funded())).rejects.toMatchObject({ message: notPresent.message });
+    expect(c.log.signs).toBe(1);
+    expect(c.tip().docs.size).toBe(0);
   });
 
   it('a node that refuses the write because it does not have the contract (10400) gets the same transition again elsewhere; one document', async () => {
