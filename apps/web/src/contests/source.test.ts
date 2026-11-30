@@ -100,4 +100,12 @@ describe('liveContests', () => {
     const r = { ...registry, platform: { trusted: true, addresses: [`t${Math.random()}`] } } as Registry;
     expect((await liveContests(r).open()).map((c) => c.label)).toEqual(['late']);
   });
+
+  it('a poll holding a bigint (a u64 index value) still gets a key, rather than failing the whole scan', async () => {
+    const big = { toJSON: () => ({ contractId: 'Other', documentTypeName: 'bid', indexName: 'byAmount', indexValues: [12n] }) };
+    const q = vi.fn(async () => ({ data: [{ timestampMs: BigInt(NOW + 1000), votePolls: [big, poll('after')] }], metadata: {} }));
+    fake.sdk = { voting: { votePollsByEndDateWithProof: q } };
+    const r = { ...registry, platform: { trusted: true, addresses: [`t${Math.random()}`] } } as Registry;
+    expect((await liveContests(r).open()).map((c) => c.label)).toEqual(['after']);
+  });
 });

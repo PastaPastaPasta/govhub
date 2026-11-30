@@ -14,7 +14,7 @@ import { assertQuery, type ContractSchemas, type DocQuery } from '@govhub/contra
 import { bytesEqual, bytesToHex, concatBytes, fromBase64, hexToBytes, identifierBytes, randomBytes, reversed, toBase64, u32le } from './bytes.ts';
 import { publicKeyOf as evoPub, type IdentityKeyInfo, type Network } from './keys.ts';
 import { LAGGING_NODE, onAnyNode } from './nodes.ts';
-import type { AssetLockProofInput, DocValue, DocumentWrite, DocumentWritten, PlatformPort, SigningKey, VaultEntryDoc } from './platform.ts';
+import { UnconfirmedWriteError, type AssetLockProofInput, type DocValue, type DocumentWrite, type DocumentWritten, type PlatformPort, type SigningKey, type VaultEntryDoc } from './platform.ts';
 
 type EvoModule = typeof Evo;
 type Sdk = InstanceType<EvoModule['EvoSDK']>;
@@ -445,7 +445,7 @@ export function createEvoPlatform(evo: EvoModule, sdk: Sdk, network: Network, op
     const settled = async () => (await readUntil(tryCheck, (c) => c.state !== 'pending')).hit?.state === 'done';
     const deadline = now() + SEND_BUDGET_MS;
     let last: unknown;
-    const unconfirmed = () => new Error(plan.unconfirmed?.() ?? `Platform did not confirm this write (${errText(last)}). It may still appear; reload before trying again.`);
+    const unconfirmed = () => new UnconfirmedWriteError(plan.unconfirmed?.() ?? `Platform did not confirm this write (${errText(last)}). It may still appear; reload before trying again.`, { cause: last });
 
     /**
      * broadcastAndWait, settled early by proved state. A node's result stream can stay silent until its timeout (about 30 s) although

@@ -1,5 +1,6 @@
 // Entering a choice for a multiple choice poll (anyone, for an open poll; only the asker otherwise), while its vote takes choices.
 // Each choice pays the contest's fund to join (0.1 DASH, doubling past 250 choices), read from Platform, from the signed-in identity's credits.
+import { UnconfirmedWriteError } from '@govhub/auth';
 import { useState } from 'react';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
@@ -51,7 +52,7 @@ export function AddChoice({ poll, onAdded }: { poll: ChoicePoll; onAdded(): void
     } catch (e) {
       const text = errText(e);
       setError({ text, topUp: e instanceof TopUpError });
-      if (/may still appear|not confirmed/i.test(text)) {
+      if (e instanceof UnconfirmedWriteError) {
         setUnconfirmed(true);
         onAdded(); // it may have landed: read the choices again
       }

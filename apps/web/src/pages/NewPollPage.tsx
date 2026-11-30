@@ -1,6 +1,7 @@
 // /polls/new: put a question to the masternodes with the signed-in identity. A yes/no poll pays its 0.5 DASH fund; a multiple choice
 // poll pays 0.2 DASH, and each choice 0.1 DASH into its vote. The cost is shown before anything is signed, and the documents are
 // checked against the contract's rules first (Platform would refuse them and still charge its fees). Signed with the session's key.
+import { UnconfirmedWriteError } from '@govhub/auth';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context.tsx';
@@ -99,7 +100,7 @@ function PollForm() {
       const text = errText(e);
       // a poll created before a choice failed is there: its page takes the rest of the choices
       setError({ text, topUp: e instanceof TopUpError, ...(created ? { created } : {}) });
-      if (created || /may still appear|not confirmed/i.test(text)) setLocked(created ? { created } : {});
+      if (created || e instanceof UnconfirmedWriteError) setLocked(created ? { created } : {});
     } finally {
       setBusy(null);
       setConfirming(false);

@@ -293,6 +293,13 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
   const [endsRead, setEndsRead] = useState(0);
   const ends = useAsync(() => src.openChoices(endsRead > 0), [src, endsRead]);
   const endsAt = ends.data?.get(poll.id) ?? null;
+  // a failed read of the open votes stands until a read succeeds: no choice is offered and the tally stays while Retry reads (#91)
+  const [endsFailed, setEndsFailed] = useState(false);
+  useEffect(() => {
+    if (ends.error) setEndsFailed(true);
+    else if (ends.data) setEndsFailed(false);
+  }, [ends.error, ends.data]);
+  const endsUnknown = !!ends.error || (endsFailed && !ends.data);
   const st = usePollState(src, poll, () => src.choiceState(poll.id), (d) => !!d && !d.result && endsAt !== null && endsAt <= nowMs);
   const s: ChoiceState | null = st.data ?? null;
   const phase = choicePhase(s, endsAt, nowMs);
@@ -302,12 +309,12 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
   const choiceCount = s?.choices.length ?? 0;
   useEffect(() => {
     // only a vote that just opened here: an ended one is never among the open, and a scan still loading is no answer
-    if (choiceCount && endsAt === null && !ends.loading && !ends.error && phase === 'open') setEndsRead((n) => n + 1);
+    if (choiceCount && endsAt === null && !ends.loading && !endsUnknown && phase === 'open') setEndsRead((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choiceCount]);
   // an open vote whose end is not known yet (just opened) is taken as still joining: Platform refuses a choice after its join window
   // anyway; when the open votes could not be read nothing is offered
-  const joinOpen = phase === 'nochoices' || (phase === 'open' && !ends.error && (endsAt === null || nowMs < endsAt - run.voteMs + run.joinMs));
+  const joinOpen = phase === 'nochoices' || (phase === 'open' && !endsUnknown && (endsAt === null || nowMs < endsAt - run.voteMs + run.joinMs));
   const mayAdd = !!session && !isWalletSession(session) && (poll.open || session.identityId === poll.ownerId);
   return (
     <div className="p-layout">
@@ -316,7 +323,7 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
           <h2 id="poll-votes-title" className="panel-title">
             Votes
           </h2>
-          {st.loading || ends.loading ? (
+          {st.loading || (ends.loading && !endsFailed) ? (
             <p className="muted" aria-busy="true">
               <span className="spinner" aria-hidden="true" /> Reading the vote…
             </p>
@@ -335,6 +342,15 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
                         ? `Voting closes in ${formatDuration((endsAt - nowMs) / 1000)}, on ${when(endsAt)}.`
                         : 'Voting is open.'}
               </p>
+              {/* the open votes could not be read: no close time and no new choices until they are (#91) */}
+              {endsUnknown && phase === 'open' &&
+                (ends.loading ? (
+                  <p className="small muted" aria-busy="true" data-testid="ends-rereading">
+                    <span className="spinner" aria-hidden="true" /> Reading when voting closes…
+                  </p>
+                ) : (
+                  <ReadError error={ends.error ?? 'no answer'} what="Platform" lead={mayAdd ? 'When voting closes could not be read, so no choice can be added for now' : 'When voting closes could not be read'} onRetry={() => setEndsRead((n) => n + 1)} />
+                ))}
               {s.choices.length > 0 && <ChoiceBar state={s} />}
               <ol className="c-choices" data-testid="poll-tally">
                 {s.choices.map((c, i) => (
