@@ -97,8 +97,14 @@ describe('the close time of a multiple choice vote', () => {
     expect(q(el, 'ends-rereading')).not.toBeNull();
     expect(el.querySelectorAll('[data-testid="poll-choice"]')).toHaveLength(3);
     expect(q(el, 'add-choice-open')).toBeNull();
+    // a read that succeeds never shows the error again, not even for one render
+    const flashed: Node[] = [];
+    const watch = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n instanceof Element && (n.matches('[data-testid="read-error"]') || n.querySelector('[data-testid="read-error"]')) && flashed.push(n))));
+    watch.observe(el, { childList: true, subtree: true });
     answer(await fixtureDecisions().openChoices());
     await settle();
+    watch.disconnect();
+    expect(flashed).toEqual([]);
     expect(openChoices.mock.calls.at(-1)).toEqual([true]);
     expect(q(el, 'read-error')).toBeNull();
     expect(q(el, 'poll-status-line')!.textContent).toMatch(/Voting closes in 12 days/);

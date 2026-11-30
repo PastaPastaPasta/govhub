@@ -299,7 +299,7 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
     if (ends.error) setEndsFailed(true);
     else if (ends.data) setEndsFailed(false);
   }, [ends.error, ends.data]);
-  const endsUnknown = endsFailed || !!ends.error;
+  const endsUnknown = !!ends.error || (endsFailed && !ends.data);
   const st = usePollState(src, poll, () => src.choiceState(poll.id), (d) => !!d && !d.result && endsAt !== null && endsAt <= nowMs);
   const s: ChoiceState | null = st.data ?? null;
   const phase = choicePhase(s, endsAt, nowMs);
