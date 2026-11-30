@@ -484,7 +484,8 @@ export function createEvoPlatform(evo: EvoModule, sdk: Sdk, network: Network, op
           return plan.result();
         } catch (e) {
           last = e;
-          if (!contractNotServed(e)) neverServed = false;
+          // only Platform's own refusal (10400) proves nothing executed; a code-less error can come after an execution
+          if (errCode(e) !== 10400) neverServed = false;
           const outcome = classifySend(e);
           if (outcome === 'refused') {
             // Only a consensus refusal of a first send is final without a read: a local SDK error can follow an execution.
