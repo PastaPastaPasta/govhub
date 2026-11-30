@@ -13,6 +13,7 @@ import forumSchemas from '@govhub/contracts-v1/forum.json' with { type: 'json' }
 import { assertQuery, type ContractSchemas, type DocQuery } from '@govhub/contracts-v1/queryLint';
 import { bytesEqual, bytesToHex, concatBytes, fromBase64, hexToBytes, identifierBytes, randomBytes, reversed, toBase64, u32le } from './bytes.ts';
 import { publicKeyOf as evoPub, type IdentityKeyInfo, type Network } from './keys.ts';
+import { LAGGING_NODE, onAnyNode } from './nodes.ts';
 import type { AssetLockProofInput, DocValue, DocumentWrite, DocumentWritten, PlatformPort, SigningKey, VaultEntryDoc } from './platform.ts';
 
 type EvoModule = typeof Evo;
@@ -51,7 +52,8 @@ export function nonceConsumed(raw: bigint, n: bigint): boolean {
  *  - future:    "nonce too far in future" (the node lags our nonce read): re-send the SAME signed transition later.
  *  - past:      "nonce already present in past / at tip", "nonce too far in past": this nonce is spent; sign again with a fresh one,
  *               unless the spender may have been our own earlier send (settled by a proved read first).
- *  - lag:       40101 document not found: a node that does not have the document yet; re-send the same transition.
+ *  - lag:       40101 document not found, or 10400 contract not present: a node that does not have the document or the contract
+ *               yet; re-send the same transition.
  *  - ambiguous: timeouts, transport, ExecutionNotProved, "already exists in cache" and anything else without a consensus code: the
  *               transition may or may not have executed; settled by proved state, never taken as failure.
  *  - refused:   any other consensus error (a unique index, a stale revision, validation), or a local SDK error (bad argument,
@@ -69,6 +71,8 @@ export function classifySend(e: unknown): SendOutcome {
   if (/nonce too far in future/i.test(m)) return 'future';
   if (/nonce (already present (in past|at tip)|too far in past)/i.test(m)) return 'past';
   if (code === 40101 || /\b40101\b|document not found/i.test(m)) return 'lag';
+  // 10400: a node that does not serve the contract yet (behind the network's protocol version) refuses before executing (#90)
+  if (code === 10400 || /\b10400\b|data contract \S+ is not present/i.test(m) || LAGGING_NODE.test(m)) return 'lag';
   if (code >= 10000 || name === 'StateTransitionBroadcastError' || LOCAL_KINDS.has(String(name))) return 'refused';
   return 'ambiguous';
 }
@@ -304,13 +308,14 @@ export function createEvoPlatform(evo: EvoModule, sdk: Sdk, network: Network, op
         );
       // A funded create states what it pays, as the SDK's own creates do: a decision proposal's fund (the builder takes it from the
       // contract), or the fund to join the contest a contested document enters, read now (proved reads of its contenders).
-      const dataContract = op.fund ? await sdk.contracts.fetch(op.contractId) : undefined;
+      // (a node not serving the contract yet refuses these reads: they are asked again of another node, #90)
+      const dataContract = op.fund ? await onAnyNode(() => sdk.contracts.fetch(op.contractId)) : undefined;
       if (op.fund && !dataContract) throw new Error(`Contract ${op.contractId} is not on Platform.`);
       let join: { indexName: string; credits: bigint } | undefined;
       if (op.fund) {
         const probe = doc(stamp());
         try {
-          const f = await sdk.documents.contestFundToJoin(probe);
+          const f = await onAnyNode(() => sdk.documents.contestFundToJoin(probe));
           if (f) join = { indexName: f.indexName, credits: f.credits };
           free(f);
         } finally {

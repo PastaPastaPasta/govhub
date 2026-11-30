@@ -17,7 +17,7 @@ const nonceErr = (what: string) => err(`Identity x is trying to set an invalid i
 
 type Doc = { id: string; type: string; revision: bigint; properties: Record<string, unknown> };
 type State = { height: bigint; nonce: bigint; docs: Map<string, Doc>; keys: Map<number, Uint8Array>; revision: bigint; disabled?: Set<number> };
-type Tx = { kind: 'create' | 'replace' | 'delete'; id: string; type: string; nonce: bigint; revision?: bigint; properties?: Record<string, unknown>; pv?: number };
+type Tx = { kind: 'create' | 'replace' | 'delete'; id: string; type: string; nonce: bigint; revision?: bigint; properties?: Record<string, unknown>; pv?: number; fund?: { indexName: string; credits: bigint }; withContract?: boolean };
 /** `hang`: executes, then the result stream stays silent for that many real ms before answering (`after` then rejects it). */
 type Send = { before?: unknown; after?: unknown; hang?: number } | void;
 
@@ -33,6 +33,9 @@ function chain(o: {
   update?: (n: number) => Send;
   /** Multiplies how long each sleep takes on the fake clock. */
   slow?: number;
+  /** A funded create's reads, call `n` (0 first): the contract (or an error), and the fund to join a contest (or an error). */
+  contract?: (n: number) => unknown;
+  fund?: (n: number) => { indexName: string; credits: bigint } | { error: unknown } | undefined;
 }) {
   const version = o.version ?? 14;
   const clone = (s: State): State => ({ ...s, docs: new Map([...s.docs].map(([k, d]) => [k, { ...d, properties: { ...d.properties } }])), keys: new Map(s.keys) });
@@ -46,7 +49,7 @@ function chain(o: {
     if (r && typeof r === 'object') throw r.error;
     return history[Math.max(0, history.length - 1 - (r ?? 0))]!;
   };
-  const log = { sends: [] as unknown[], signs: 0, updates: 0, refreshes: 0, answered: 0 };
+  const log = { sends: [] as unknown[], signs: 0, updates: 0, refreshes: 0, answered: 0, contractReads: 0, fundReads: 0 };
 
   const apply = (tx: Tx) => {
     const s = clone(tip());
@@ -93,12 +96,12 @@ function chain(o: {
     DocumentCreateTransition: class {
       base: ReturnType<typeof base>;
       tx: Tx;
-      constructor({ document: d, identityContractNonce: n, platformVersion: pv }: { document: Record<string, unknown>; identityContractNonce: bigint; platformVersion: number }) {
+      constructor({ document: d, identityContractNonce: n, platformVersion: pv, prefundedVotingBalance: fund, dataContract }: { document: Record<string, unknown>; identityContractNonce: bigint; platformVersion: number; prefundedVotingBalance?: { indexName: string; credits: bigint }; dataContract?: unknown }) {
         const pre = concatBytes(d.$dataContractId as Uint8Array, d.$ownerId as Uint8Array, new TextEncoder().encode(d.$type as string), d.$entropy as Uint8Array);
         // PV13: sha256d(contract || owner || type || entropy); the fake PV14 id also commits to the nonce
         const id = toBase58(sha256d(pv <= 13 ? pre : concatBytes(pre, new TextEncoder().encode(String(n)))));
         this.base = base(id, n);
-        this.tx = { kind: 'create', id, type: d.$type as string, nonce: n, properties: props(d), pv };
+        this.tx = { kind: 'create', id, type: d.$type as string, nonce: n, properties: props(d), pv, ...(fund ? { fund: { indexName: fund.indexName, credits: fund.credits } } : {}), ...(dataContract ? { withContract: true } : {}) };
       }
       toDocumentTransition() {
         return this.tx;
@@ -139,6 +142,17 @@ function chain(o: {
       }),
     },
     PlatformVersion: { latest: () => 'latest' },
+    PrefundedVotingBalance: class extends Obj {
+      constructor(readonly o: { indexName: string; credits: bigint }) {
+        super();
+      }
+      get indexName() {
+        return this.o.indexName;
+      }
+      get credits() {
+        return this.o.credits;
+      }
+    },
   };
   const identityAt = (s: State) => ({
     revision: s.revision,
@@ -167,7 +181,19 @@ function chain(o: {
         if (script.after) throw script.after;
       },
     },
+    contracts: {
+      fetch: async () => {
+        const r = o.contract ? o.contract(log.contractReads++) : (log.contractReads++, { id: contract });
+        if (r && typeof r === 'object' && 'error' in r) throw (r as { error: unknown }).error;
+        return r;
+      },
+    },
     documents: {
+      contestFundToJoin: async () => {
+        const r = o.fund?.(log.fundReads++);
+        if (r && 'error' in r) throw r.error;
+        return r && { ...r, free() {} };
+      },
       getWithProof: async (_c: string, _t: string, id: string) => {
         const s = at('doc');
         return { data: s.docs.get(id), metadata: { height: s.height } };
@@ -214,6 +240,9 @@ describe('nonce rules', () => {
     expect(classifySend(nonceErr('nonce already present in past'))).toBe('past');
     expect(classifySend(nonceErr('nonce too far in past'))).toBe('past');
     expect(classifySend(err('Document x not found', 40101, 'StateTransitionBroadcastError'))).toBe('lag');
+    // a node that does not serve the contract yet (#90): its consensus refusal, or the query layer's InvalidArgument
+    expect(classifySend(err('Data Contract 3iNyoNwjCTkb7XS3RHyWUtLx7pgC6AFAEQNNDHzxqngF is not present', 10400, 'StateTransitionBroadcastError'))).toBe('lag');
+    expect(classifySend(err('contract not found error: contract not found when querying from value with contract info', -1, 'InvalidArgument'))).toBe('lag');
     expect(classifySend(err('Duplicate unique index', 40105, 'StateTransitionBroadcastError'))).toBe('refused');
     expect(classifySend(timeout())).toBe('ambiguous');
     expect(classifySend(err('execution not proved', -1, 'ExecutionNotProved'))).toBe('ambiguous');
@@ -303,6 +332,39 @@ describe('writeDocument: creates', () => {
     await expect(write(later, create())).rejects.toMatchObject({ message: expect.stringMatching(/unique index/) });
     expect(later.reads.doc).toBeGreaterThanOrEqual(5);
     expect(later.tip().docs.size).toBe(0);
+  });
+});
+
+describe('writeDocument: funded creates on nodes behind the protocol (#90)', () => {
+  const lagging = err("transport error: grpc error: code: 'Client specified an invalid argument', message: \"contract not found error: contract not found when querying from value with contract info\"");
+  const funded = (): DocumentWrite => ({ action: 'create', contractId: contract, type: 'choice', data: { title: 'Green' }, fund: true });
+
+  it('asks another node for the contract and the fund to join when one does not serve the contract yet, then states the fund', async () => {
+    const c = chain({ version: 15, contract: (n) => (n === 0 ? { error: lagging } : { id: contract }), fund: (n) => (n < 2 ? { error: lagging } : { indexName: 'byProposal', credits: 10_000_000_000n }) });
+    await write(c, funded());
+    expect(c.log.contractReads).toBe(2);
+    expect(c.log.fundReads).toBe(3);
+    expect(c.log.sends).toHaveLength(1);
+    expect((c.log.sends[0] as { tx: Tx }).tx).toMatchObject({ withContract: true, fund: { indexName: 'byProposal', credits: 10_000_000_000n } });
+    expect([...c.tip().docs.values()].filter((d) => d.type === 'choice')).toHaveLength(1);
+  });
+
+  it('any other failure of those reads stops the write before anything is signed', async () => {
+    const c = chain({ version: 15, fund: () => ({ error: err('no available addresses to use') }) });
+    await expect(write(c, funded())).rejects.toMatchObject({ message: 'no available addresses to use' });
+    expect(c.log.fundReads).toBe(1);
+    expect(c.log.signs).toBe(0);
+    expect(c.log.sends).toHaveLength(0);
+  });
+
+  it('a node that refuses the write because it does not have the contract (10400) gets the same transition again elsewhere; one document', async () => {
+    const notPresent = err(`Data Contract ${contract} is not present`, 10400, 'StateTransitionBroadcastError');
+    const c = chain({ version: 15, fund: () => undefined, send: (n) => (n === 0 ? { before: notPresent } : undefined) });
+    await write(c, funded());
+    expect(c.log.signs).toBe(1);
+    expect(c.log.sends).toHaveLength(2);
+    expect(c.log.sends[0]).toBe(c.log.sends[1]);
+    expect([...c.tip().docs.values()].filter((d) => d.type === 'choice')).toHaveLength(1);
   });
 });
 

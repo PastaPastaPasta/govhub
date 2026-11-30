@@ -5,8 +5,9 @@
 // version 15, so a proved read of it says yes (it is there) or no (a proof that it is absent). Until then the pages wait, and they
 // read it again every few minutes: mainnet lights up by itself when it moves to version 15. (`sdk.version()` cannot tell: the SDK
 // starts at 14 on every network and only moves up once a verified answer says the network is newer.)
+import { onAnyNode } from '@govhub/auth';
 import { mapLimit } from '@govhub/forum';
-import { CREDITS_PER_DUFF, errText } from '../lib/format.ts';
+import { CREDITS_PER_DUFF } from '../lib/format.ts';
 import type { Registry } from '../config/registry.ts';
 import { createWebDapi, dapiConfig } from '../data/dapi.ts';
 import { loadFixtures } from '../data/fixtures.ts';
@@ -172,22 +173,6 @@ function multipleChoice(v: unknown): Choice | null {
 function yesNoVote(mod: EvoModule, pollId: string, c: Choice): InstanceType<EvoModule['Vote']> {
   if (c.kind !== 'yes' && c.kind !== 'no' && c.kind !== 'abstain') throw new Error('A yes/no poll takes yes, no or abstain.');
   return mod.Vote.fromJSON({ $type: 'yesNoVote', $formatVersion: '0', votePollId: pollId, voteChoice: c.kind });
-}
-
-/**
- * A Platform node not yet serving the decision proposals contract (behind on protocol 15; about one in five on testnet now, and
- * on mainnet while nodes catch up after activation) refuses a poll query with "contract not found", and the SDK does not ask
- * another node. Such a read is asked again: each request goes to another node.
- */
-const LAGGING_NODE = /contract not found/i;
-export async function onAnyNode<T>(read: () => Promise<T>, tries = 5): Promise<T> {
-  for (let i = 1; ; i++) {
-    try {
-      return await read();
-    } catch (e) {
-      if (i >= tries || !LAGGING_NODE.test(errText(e))) throw e;
-    }
-  }
 }
 
 // one cache per source scope, so a profile switch never shows another network's polls
