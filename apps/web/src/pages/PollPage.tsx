@@ -335,6 +335,10 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
                         ? `Voting closes in ${formatDuration((endsAt - nowMs) / 1000)}, on ${when(endsAt)}.`
                         : 'Voting is open.'}
               </p>
+              {/* the open votes could not be read: no close time and no new choices until they are (#91) */}
+              {ends.error && phase === 'open' && (
+                <ReadError error={ends.error} what="Platform" lead="When voting closes could not be read, so no choice can be added for now" onRetry={() => setEndsRead((n) => n + 1)} />
+              )}
               {s.choices.length > 0 && <ChoiceBar state={s} />}
               <ol className="c-choices" data-testid="poll-tally">
                 {s.choices.map((c, i) => (

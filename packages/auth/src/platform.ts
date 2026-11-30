@@ -89,3 +89,14 @@ export interface PlatformPort {
     remove(o: { contractId: string; ownerId: string; key: SigningKey; entry: VaultEntryDoc }): Promise<void>;
   };
 }
+
+/**
+ * A write that may or may not have landed: Platform did not confirm it, and the proved reads could not tell. Asking for it again could
+ * apply it twice (a second document, a second fund paid), so callers check before offering that.
+ */
+export class UnconfirmedWriteError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'UnconfirmedWriteError';
+  }
+}

@@ -124,8 +124,9 @@ export interface OpenVotePoll {
 const scans = new Map<string, TtlCache<OpenVotePoll[]>>();
 
 /**
- * Every contested vote poll still open, of any contract (usernames, multiple choice polls, other apps'), soonest closing first: one
- * proof-verified scan of the end-date index, cached for a minute and shared by the contest and poll pages.
+ * Every vote poll still open, soonest closing first: contested ones of any contract (usernames, multiple choice polls, other apps')
+ * and, from protocol 15, yes/no polls (which carry only their purpose). One proof-verified scan of the end-date index, cached for a
+ * minute and shared by the contest and poll pages. Yes/no polls count towards its page limit like any other.
  */
 export function openVotePolls(r: Registry, fresh = false): Promise<OpenVotePoll[]> {
   const cache = cacheFor(scans, `scan:${r.platformNetwork}:${JSON.stringify(r.platform)}`);
@@ -151,7 +152,7 @@ export function openVotePolls(r: Registry, fresh = false): Promise<OpenVotePoll[
           polls++;
           const p = (raw as { toJSON(): OpenVotePoll['poll'] }).toJSON();
           // the whole poll: a yes/no poll (protocol 15) has none of a contested poll's fields, only its purpose
-          const key = JSON.stringify(p);
+          const key = JSON.stringify(p, (_k, v: unknown) => (typeof v === 'bigint' ? `${v}n` : v));
           if (seen.has(key)) continue;
           seen.add(key);
           added++;
