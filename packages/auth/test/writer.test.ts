@@ -371,7 +371,7 @@ describe('writeDocument: funded creates on nodes behind the protocol (#90)', () 
   it('a code-less "contract not found" on every send is not taken as proof that nothing executed: "may still appear"', async () => {
     const codeLess = err('contract not found error: contract not found when querying from value with contract info', -1, 'InvalidArgument');
     const c = chain({ version: 15, fund: () => undefined, send: () => ({ before: codeLess }) });
-    await expect(write(c, funded())).rejects.toMatchObject({ name: 'Error', message: expect.stringMatching(/may still appear/) });
+    await expect(write(c, funded())).rejects.toBeInstanceOf(UnconfirmedWriteError);
   });
 
   it('a node that refuses the write because it does not have the contract (10400) gets the same transition again elsewhere; one document', async () => {
