@@ -1,8 +1,8 @@
 // Typed reads over any DocReader (evo-sdk with proofs in the app, an in-memory store in fixtures and tests). Every
 // query comes from queries.ts, so it has passed the PV13 lint before it is sent.
 import type { DocQuery } from '@govhub/contracts-v1/queryLint';
-import { convertAll, num, toAttestation, toBlock, toBlockSubs, toClaim, toComment, toPost, toProfile, toReaction, type RawDoc } from './convert.ts';
-import { attestationsOf, blocksOf, blockSubsOf, claimsOf, commentsNewestOf, commentsSince, myReactionsOn, PAGE, postOf, profilesOf, reactionsOn, type ContractQuery, type DescStep } from './queries.ts';
+import { convertAll, num, toAttestation, toBlock, toBlockSubs, toClaim, toComment, toDashPayProfile, toPost, toProfile, toReaction, type RawDoc } from './convert.ts';
+import { attestationsOf, blocksOf, blockSubsOf, claimsOf, commentsNewestOf, commentsSince, dashpayProfileOf, dashpayProfilesOf, myReactionsOn, PAGE, postOf, profilesOf, reactionsOn, type ContractQuery, type DescStep } from './queries.ts';
 import type { Block, BlockSubs, Claim, ClaimAttestation, Comment, ContractKey, Profile, ProposalPost, Reaction } from './types.ts';
 
 export interface DocPage {
@@ -125,11 +125,37 @@ export class ForumReader {
     return convertAll(r.docs, toComment).filter((x) => x.govHash === govHash && x.createdAt >= sinceMs);
   }
 
-  /** Profiles of these identities (F1b, 100 per query). */
+  /** DashPay profile of one identity (used by Edit Profile so updates always target the DashPay document directly). */
+  async dashpayProfile(ownerId: string): Promise<Profile | null> {
+    return convertAll((await this.one(dashpayProfileOf(ownerId))).docs, toDashPayProfile).find((p) => p.ownerId === ownerId) ?? null;
+  }
+
+  /**
+   * Profiles of these identities (100 per query). Reads DashPay `profile` as primary and falls back to legacy `forum.profile`
+   * only for identities (or fields) absent on DashPay.
+   */
   async profiles(ids: readonly string[]): Promise<Map<string, Profile>> {
     const out = new Map<string, Profile>();
     for (const batch of chunk([...new Set(ids)], PAGE)) {
-      for (const p of convertAll((await this.one(profilesOf(batch))).docs, toProfile)) if (batch.includes(p.ownerId)) out.set(p.ownerId, p);
+      const [dpPage, forumPage] = await Promise.all([
+        this.one(dashpayProfilesOf(batch)).catch(() => ({ docs: [] as RawDoc[], height: null })),
+        this.one(profilesOf(batch)).catch(() => ({ docs: [] as RawDoc[], height: null })),
+      ]);
+      const legacy = new Map<string, Profile>();
+      for (const p of convertAll(forumPage.docs, toProfile)) if (batch.includes(p.ownerId)) legacy.set(p.ownerId, p);
+      for (const p of convertAll(dpPage.docs, toDashPayProfile)) {
+        if (!batch.includes(p.ownerId)) continue;
+        const f = legacy.get(p.ownerId);
+        // DashPay is primary; fill in only missing displayName/avatarUrl from legacy forum.profile if present.
+        out.set(p.ownerId, {
+          ...p,
+          displayName: p.displayName || f?.displayName || '',
+          ...(p.avatarUrl ? {} : f?.avatarUrl ? { avatarUrl: f.avatarUrl } : {}),
+        });
+      }
+      for (const [ownerId, f] of legacy) {
+        if (!out.has(ownerId)) out.set(ownerId, f);
+      }
     }
     return out;
   }

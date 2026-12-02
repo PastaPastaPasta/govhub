@@ -20,6 +20,15 @@ export function authorLabel(id: string, profile?: Pick<Profile, 'displayName'> |
   return { dpns: dpns || null, name, quoted: !!name && badgeLike(name), shortId: shortHash(id, 4) };
 }
 
+/** Merges a locally saved `myProfile` over a fetched profile only when the local one is at least as new. */
+export function mergeMyProfile(fetched: Profile | undefined, myProfile: Profile | null | undefined, id: string): Profile | undefined {
+  if (!myProfile || myProfile.ownerId !== id) return fetched;
+  if (!fetched) return myProfile;
+  if (myProfile.source === 'dashpay' && fetched.source !== 'dashpay') return myProfile;
+  if (fetched.source === 'dashpay' && myProfile.source !== 'dashpay') return fetched;
+  return myProfile.revision >= fetched.revision ? myProfile : fetched;
+}
+
 /** One line of plain text for labels (aria-label, title): DPNS name, else the cleaned display name, else the id. */
 export function authorText(id: string, profile?: Pick<Profile, 'displayName'> | null, dpns?: string | null): string {
   const a = authorLabel(id, profile, dpns);

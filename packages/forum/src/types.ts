@@ -2,13 +2,21 @@
 // identifiers base58, times milliseconds of Platform block time (Drive overwrites $createdAt on creation).
 import { CLAIM_METHODS, type ClaimMethodId } from '@govhub/verify';
 
+/** DashPay system contract (mainnet and testnet share the same id). */
+export const DASHPAY_CONTRACT_ID = 'Bwr4WHCPz5rFVAD87RqTs3izo4zpzwsEdKPWUT1NS1C7';
+export const DASHPAY_DISPLAY_NAME_MAX = 25;
+export const DASHPAY_PUBLIC_MESSAGE_MAX = 140;
+export const DASHPAY_AVATAR_URL_MAX = 2048;
+
 /** Contract ids the data layer reads and writes. */
 export interface ForumContracts {
   forum: string;
   mod: string;
   gov: string;
+  /** DashPay system contract (`DASHPAY_CONTRACT_ID` by default). */
+  dashpay?: string;
 }
-export type ContractKey = keyof ForumContracts;
+export type ContractKey = 'forum' | 'mod' | 'gov' | 'dashpay';
 
 export const COMMENT_FMT = { plain: 0, markdown: 1 } as const;
 /** `reaction.kind`: only comments are reacted to. The contract still allows other kinds; 2 was the proposal community vote, which the app removed (the only votes on a proposal are masternode votes). It is neither written nor read, and 2 must not be reused for anything else. */
@@ -43,6 +51,12 @@ export interface Reaction {
   updatedAt: number;
 }
 
+export interface DashPayProfileExtras {
+  corePaymentAddress?: Uint8Array;
+  platformPaymentAddress?: Uint8Array;
+  shieldedAddress?: Uint8Array;
+}
+
 export interface Profile {
   id: string;
   ownerId: string;
@@ -50,6 +64,14 @@ export interface Profile {
   displayName: string;
   about?: string;
   avatarUrl?: string;
+  /** 32-byte SHA-256 of the avatar image bytes (DashPay `avatarHash`). */
+  avatarHash?: Uint8Array;
+  /** 8-byte dHash perceptual/semantic hash of the avatar image (DashPay `avatarFingerprint`). */
+  avatarFingerprint?: Uint8Array;
+  /** Primary DashPay profile vs legacy forum-contract fallback. */
+  source?: 'dashpay' | 'forum';
+  /** Preserved v3 DashPay payment addresses so profile edits never drop them. */
+  extra?: DashPayProfileExtras;
 }
 
 export interface Claim {

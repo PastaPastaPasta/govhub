@@ -8,7 +8,7 @@ import type { RawDoc } from './convert.ts';
 import type { DocData, DocumentOp, DocumentResult } from './ops.ts';
 import { SCHEMAS } from './queries.ts';
 import type { DocPage, DocReader } from './reader.ts';
-import type { ContractKey, ForumContracts } from './types.ts';
+import { DASHPAY_CONTRACT_ID, type ContractKey, type ForumContracts } from './types.ts';
 
 const IDENTIFIER = 'application/x.dash.dpp.identifier';
 
@@ -41,12 +41,17 @@ export interface MemoryStoreOptions {
 }
 
 export class MemoryStore implements DocReader {
-  private readonly docs: Record<ContractKey, RawDoc[]> = { forum: [], mod: [], gov: [] };
+  private readonly docs: Record<ContractKey, RawDoc[]> = { forum: [], mod: [], gov: [], dashpay: [] };
   private seq = 0;
   constructor(private readonly opts: MemoryStoreOptions) {}
 
+  private contractIdOf(k: ContractKey): string {
+    return k === 'dashpay' ? (this.opts.contracts.dashpay ?? DASHPAY_CONTRACT_ID) : this.opts.contracts[k];
+  }
+
   private keyOf(contractId: string): ContractKey {
-    const k = (Object.keys(this.opts.contracts) as ContractKey[]).find((x) => this.opts.contracts[x] === contractId);
+    const keys: ContractKey[] = ['forum', 'mod', 'gov', 'dashpay'];
+    const k = keys.find((x) => this.contractIdOf(x) === contractId);
     if (!k) throw new Error(`unknown contract ${contractId}`);
     return k;
   }
@@ -70,7 +75,7 @@ export class MemoryStore implements DocReader {
 
   /** Inserts a document as stored (for seeding fixtures); returns its id. */
   seed(contract: ContractKey, type: string, ownerId: string, data: DocData, meta: { createdAt?: number; id?: string; revision?: number } = {}): string {
-    const id = meta.id ?? pv13DocumentId(this.opts.contracts[contract], ownerId, type, new TextEncoder().encode(`seed-${++this.seq}`));
+    const id = meta.id ?? pv13DocumentId(this.contractIdOf(contract), ownerId, type, new TextEncoder().encode(`seed-${++this.seq}`));
     const t = meta.createdAt ?? this.now();
     this.docs[contract].push({ ...this.encode(contract, type, data), $id: id, $ownerId: ownerId, $type: type, $revision: meta.revision ?? 1, $createdAt: t, $updatedAt: t });
     return id;

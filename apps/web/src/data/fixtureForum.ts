@@ -51,11 +51,16 @@ export async function seedFixtureForum(store: MemoryStore, registry: Registry, n
   const react = (owner: string, target: { commentId: string }, value: 1 | -1, hoursAgo: number) =>
     store.seed('forum', 'reaction', owner, data(ops.react(target, value)), at(hoursAgo));
 
-  store.seed('forum', 'profile', alice, { displayName: 'Alice', about: 'DashCentral regular since 2017' });
-  store.seed('forum', 'profile', bob, { displayName: 'bob.mn', avatarUrl: 'https://avatars.example.org/bob.png' });
-  store.seed('forum', 'profile', carol, { displayName: 'Carol' });
-  store.seed('forum', 'profile', growth, { displayName: 'Dash Growth team' });
-  store.seed('forum', 'profile', spammer, { displayName: 'FREE DASH' });
+  store.seed('dashpay', 'profile', alice, { displayName: 'Alice', publicMessage: 'DashCentral regular since 2017' });
+  store.seed('dashpay', 'profile', bob, {
+    displayName: 'bob.mn',
+    avatarUrl: 'https://avatars.example.org/bob.png',
+    avatarHash: new Uint8Array(32).fill(1),
+    avatarFingerprint: new Uint8Array(8).fill(2),
+  });
+  store.seed('dashpay', 'profile', carol, { displayName: 'Carol' });
+  store.seed('dashpay', 'profile', growth, { displayName: 'Dash Growth team' });
+  store.seed('dashpay', 'profile', spammer, { displayName: 'FREE DASH' });
 
   // OrchardPay: a thread three levels deep, a reply to a retracted comment, the sanitiser showcase and spam.
   const op = FIXTURE_HASH.orchardPay;

@@ -2,7 +2,7 @@
 // Every converter validates what it reads and throws on a malformed document; readers skip those (a node cannot
 // forge proven documents, but the contract admits values the UI must not trust blindly, e.g. a 33-byte "id").
 import { base58, base64, bytesToHex, bytesToId, isIdentifier } from './encoding.ts';
-import type { Block, BlockSubs, Claim, ClaimAttestation, Comment, Profile, ProposalPost, Reaction } from './types.ts';
+import type { Block, BlockSubs, Claim, ClaimAttestation, Comment, DashPayProfileExtras, Profile, ProposalPost, Reaction } from './types.ts';
 
 export type RawDoc = Record<string, unknown>;
 
@@ -73,10 +73,57 @@ export function toReaction(d: RawDoc): Reaction {
   };
 }
 
+const optBytesLen = (d: RawDoc, k: string, len: number): Uint8Array | undefined => {
+  if (absent(d, k)) return undefined;
+  const b = bytes(d, k);
+  return b.length === len ? b : undefined;
+};
+
+/** Legacy `forum.profile` document. */
 export function toProfile(d: RawDoc): Profile {
   const about = optStr(d, 'about');
   const avatarUrl = optStr(d, 'avatarUrl');
-  return { id: id(d, '$id'), ownerId: id(d, '$ownerId'), revision: revision(d), displayName: str(d, 'displayName'), ...(about ? { about } : {}), ...(avatarUrl ? { avatarUrl } : {}) };
+  return {
+    id: id(d, '$id'),
+    ownerId: id(d, '$ownerId'),
+    revision: revision(d),
+    displayName: str(d, 'displayName'),
+    ...(about ? { about } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+    source: 'forum',
+  };
+}
+
+/** Primary DashPay `profile` document (Bwr4WHCPz5rFVAD87RqTs3izo4zpzwsEdKPWUT1NS1C7). */
+export function toDashPayProfile(d: RawDoc): Profile {
+  const displayName = optStr(d, 'displayName') ?? '';
+  const about = optStr(d, 'publicMessage');
+  const avatarUrl = optStr(d, 'avatarUrl');
+  const avatarHash = optBytesLen(d, 'avatarHash', 32);
+  const avatarFingerprint = optBytesLen(d, 'avatarFingerprint', 8);
+  const corePaymentAddress = optBytesLen(d, 'corePaymentAddress', 21);
+  const platformPaymentAddress = optBytesLen(d, 'platformPaymentAddress', 21);
+  const shieldedAddress = optBytesLen(d, 'shieldedAddress', 43);
+  const extra: DashPayProfileExtras | undefined =
+    corePaymentAddress || platformPaymentAddress || shieldedAddress
+      ? {
+          ...(corePaymentAddress ? { corePaymentAddress } : {}),
+          ...(platformPaymentAddress ? { platformPaymentAddress } : {}),
+          ...(shieldedAddress ? { shieldedAddress } : {}),
+        }
+      : undefined;
+  return {
+    id: id(d, '$id'),
+    ownerId: id(d, '$ownerId'),
+    revision: revision(d),
+    displayName,
+    ...(about ? { about } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(avatarHash ? { avatarHash } : {}),
+    ...(avatarFingerprint ? { avatarFingerprint } : {}),
+    source: 'dashpay',
+    ...(extra ? { extra } : {}),
+  };
 }
 
 export function toClaim(d: RawDoc): Claim {

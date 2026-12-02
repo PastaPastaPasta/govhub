@@ -1,7 +1,7 @@
 // Social state shared by every page: the forum data source, the signed-in Session (and its balance), and the
 // moderation lists the reader subscribes to, merged into one hide index.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { buildHideIndex, EMPTY_HIDE_INDEX, type BlockList, type DocumentOp, type DocumentResult, type HideIndex } from '@govhub/forum';
+import { buildHideIndex, EMPTY_HIDE_INDEX, type BlockList, type DocumentOp, type DocumentResult, type HideIndex, type Profile } from '@govhub/forum';
 import { createForum, fixtureForum, type ForumSource } from '../data/forum.ts';
 import { seedFixtureForum } from '../data/fixtureForum.ts';
 import { loadFixtures } from '../data/fixtures.ts';
@@ -32,6 +32,9 @@ interface ForumCtx {
   refreshBalance(): void;
   /** Signs and broadcasts through the session, then refreshes the balance. Throws when signed out, and a `TopUpError` when the balance is too low. */
   write(op: DocumentOp): Promise<DocumentResult>;
+  /** Signed-in identity's latest saved/loaded profile, so edits update the topbar and open threads immediately. */
+  myProfile: Profile | null;
+  setMyProfile(p: Profile | null): void;
   moderation: ModerationState;
   reloadModeration(): void;
   /** Changes the subscriptions locally (this browser); `publish` also writes them to the user's blockSubs document. */
@@ -71,11 +74,13 @@ export function ForumProvider({ children }: { children: ReactNode }) {
   const [balance, setBalance] = useState<bigint | null>(null);
   const balanceRef = useRef<bigint | null>(null);
   balanceRef.current = balance;
+  const [myProfile, setMyProfile] = useState<Profile | null>(null);
   const [modNonce, setModNonce] = useState(0);
   const [moderation, setModeration] = useState<ModerationState>({ index: EMPTY_HIDE_INDEX, lists: [], subs: loadLocalSubs(), loading: true, ready: false });
 
   // A different network or data mode means a different identity space: sign out.
   useEffect(() => () => setSession(null), [forum, setSession]);
+  useEffect(() => setMyProfile(null), [forum, session]);
 
   const refreshBalance = useCallback(() => {
     if (!session) return setBalance(null);
@@ -142,8 +147,8 @@ export function ForumProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<ForumCtx>(
-    () => ({ forum, session, signIn, signOut, balance, refreshBalance, write, moderation, reloadModeration, setSubs }),
-    [forum, session, signIn, signOut, balance, refreshBalance, write, moderation, reloadModeration, setSubs],
+    () => ({ forum, session, signIn, signOut, balance, refreshBalance, write, myProfile, setMyProfile, moderation, reloadModeration, setSubs }),
+    [forum, session, signIn, signOut, balance, refreshBalance, write, myProfile, moderation, reloadModeration, setSubs],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

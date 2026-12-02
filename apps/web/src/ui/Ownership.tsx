@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CLAIM_METHOD, COSTS, packPostBody, postCost, PostTooLargeError, POST_MAX_COMPRESSED, unpackPostBody, type Profile, type ProposalPost } from '@govhub/forum';
 import { CLAIM_METHOD_LABEL, checkClaimSignature, claimMessage, decodeAddress, decodeSignature, hexToBytes, p2pkhAddress, verifyClaims, type ClaimVerdict } from '@govhub/verify';
-import { claimWarning, rejectedChip } from '../lib/social.ts';
+import { claimWarning, mergeMyProfile, rejectedChip } from '../lib/social.ts';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { attestorsFor } from '../config/registry.ts';
@@ -78,7 +78,7 @@ const OWNER_HOW: Record<1 | 2 | 3 | 4, string> = {
 
 /** Profile and DPNS name of one identity, for the owner line. */
 function useIdentityNames(id: string | null) {
-  const { forum } = useForum();
+  const { forum, myProfile } = useForum();
   const dpns = useDpnsNames([id]);
   const [state, setState] = useState<{ id: string; profile: Profile | undefined } | null>(null);
   useEffect(() => {
@@ -92,7 +92,10 @@ function useIdentityNames(id: string | null) {
       live = false;
     };
   }, [forum, id]);
-  return id && state?.id === id ? { ...state, dpns: dpns.get(id) } : null;
+  if (!id) return null;
+  const fetched = state?.id === id ? state.profile : undefined;
+  const merged = mergeMyProfile(fetched, myProfile, id);
+  return merged || state?.id === id ? { id, profile: merged, dpns: dpns.get(id) } : null;
 }
 
 /**
