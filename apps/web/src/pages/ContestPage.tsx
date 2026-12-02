@@ -49,7 +49,7 @@ function Missing({ label, children }: { label: string; children: string }) {
 
 /** DPNS names and self-chosen profiles of these identities, best effort (an identity without either shows its short id). */
 function useIdentities(ids: readonly string[]): { names: ReadonlyMap<string, string>; profiles: ReadonlyMap<string, Profile> } {
-  const { forum } = useForum();
+  const { forum, myProfile } = useForum();
   const names = useDpnsNames(ids);
   const [profiles, setProfiles] = useState<ReadonlyMap<string, Profile>>(new Map());
   const key = [...ids].sort().join(',');
@@ -61,7 +61,13 @@ function useIdentities(ids: readonly string[]): { names: ReadonlyMap<string, str
       live = false;
     };
   }, [forum, key]);
-  return { names, profiles };
+  const merged = useMemo(() => {
+    if (!myProfile) return profiles;
+    const next = new Map(profiles);
+    next.set(myProfile.ownerId, myProfile);
+    return next;
+  }, [profiles, myProfile]);
+  return { names, profiles: merged };
 }
 
 function statusLine(phase: Phase, s: ContestState, endsAt: number | null, nowMs: number): string {

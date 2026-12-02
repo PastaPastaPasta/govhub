@@ -78,7 +78,7 @@ const OWNER_HOW: Record<1 | 2 | 3 | 4, string> = {
 
 /** Profile and DPNS name of one identity, for the owner line. */
 function useIdentityNames(id: string | null) {
-  const { forum } = useForum();
+  const { forum, myProfile } = useForum();
   const dpns = useDpnsNames([id]);
   const [state, setState] = useState<{ id: string; profile: Profile | undefined } | null>(null);
   useEffect(() => {
@@ -92,7 +92,9 @@ function useIdentityNames(id: string | null) {
       live = false;
     };
   }, [forum, id]);
-  return id && state?.id === id ? { ...state, dpns: dpns.get(id) } : null;
+  if (!id) return null;
+  if (myProfile && myProfile.ownerId === id) return { id, profile: myProfile, dpns: dpns.get(id) };
+  return state?.id === id ? { ...state, dpns: dpns.get(id) } : null;
 }
 
 /**

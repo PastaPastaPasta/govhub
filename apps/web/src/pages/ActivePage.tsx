@@ -22,7 +22,7 @@ const SORT_OPTIONS = ACTIVE_SORTS.map((value) => ({ value, text: ACTIVE_SORT_LAB
 
 /** Display names of these identities (self-chosen profiles), for the owners named in proposal URLs. */
 function useProfiles(ids: readonly string[]): ReadonlyMap<string, Profile> {
-  const { forum } = useForum();
+  const { forum, myProfile } = useForum();
   const [map, setMap] = useState<ReadonlyMap<string, Profile>>(new Map());
   const key = [...new Set(ids)].sort().join(',');
   useEffect(() => {
@@ -33,7 +33,12 @@ function useProfiles(ids: readonly string[]): ReadonlyMap<string, Profile> {
       live = false;
     };
   }, [forum, key]);
-  return map;
+  return useMemo(() => {
+    if (!myProfile) return map;
+    const next = new Map(map);
+    next.set(myProfile.ownerId, myProfile);
+    return next;
+  }, [map, myProfile]);
 }
 
 export function ActivePage() {

@@ -1,15 +1,14 @@
 // Who wrote something: avatar, display name (self-chosen, so never trusted for identity), the DPNS name when the
 // identity has one (unique, proof-verified), and the short identity id. Avatars from arbitrary URLs are never
 // loaded (privacy and the CSP); only small inline data: images are shown, everything else gets an identicon.
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { sha256 } from '@noble/hashes/sha2.js';
 import type { Profile } from '@govhub/forum';
 import { shortHash, urlHost } from '../lib/format.ts';
 import { authorLabel } from '../lib/social.ts';
 import { useForum } from '../app/forum.tsx';
+import { isAvatarDataUri } from './avatarImage.ts';
 import { useDpnsNames } from './useDpnsNames.ts';
-
-const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 /** A 5×5 mirrored identicon from the identity id. Hues avoid the violet band. */
 export function Identicon({ id, size = 28 }: { id: string; size?: number }) {
@@ -33,7 +32,10 @@ export function Identicon({ id, size = 28 }: { id: string; size?: number }) {
 
 export function Avatar({ id, profile, size = 28 }: { id: string; profile?: Profile | undefined; size?: number }) {
   const url = profile?.avatarUrl;
-  if (url && DATA_IMAGE.test(url)) return <img className="avatar" src={url} width={size} height={size} alt="" />;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (url && isAvatarDataUri(url) && failedUrl !== url) {
+    return <img className="avatar" src={url} width={size} height={size} alt="" onError={() => setFailedUrl(url)} />;
+  }
   return (
     <span title={url ? `avatar at ${urlHost(url) ?? 'an unsupported URL'} not loaded` : undefined} className="avatar-wrap">
       <Identicon id={id} size={size} />

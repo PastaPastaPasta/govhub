@@ -121,7 +121,7 @@ function usePollState<T>(src: DecisionSource, poll: Poll, read: () => Promise<T>
 }
 
 function useAsker(id: string): { dpns?: string | undefined; profile?: Profile | undefined } {
-  const { forum } = useForum();
+  const { forum, myProfile } = useForum();
   const names = useDpnsNames([id]);
   const [profile, setProfile] = useState<Profile | undefined>(undefined);
   useEffect(() => {
@@ -134,7 +134,7 @@ function useAsker(id: string): { dpns?: string | undefined; profile?: Profile | 
       live = false;
     };
   }, [forum, id]);
-  return { dpns: names.get(id), profile };
+  return { dpns: names.get(id), profile: myProfile && myProfile.ownerId === id ? myProfile : profile };
 }
 
 function PollBody({ poll, src }: { poll: Poll; src: DecisionSource }) {

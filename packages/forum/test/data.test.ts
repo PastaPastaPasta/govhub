@@ -184,6 +184,7 @@ describe('writes and reads through the linted queries', () => {
     const profiles = await reader.profiles([ALICE, BOB]);
     expect(profiles.get(ALICE)).toMatchObject({ displayName: 'Alice', avatarUrl: 'https://x.org/a.png', revision: 1 });
     expect(profiles.has(BOB)).toBe(false);
+    expect(() => ops.profile({ displayName: 'Alice', avatarUrl: `data:image/png;base64,${'A'.repeat(500)}` })).toThrow(/512/);
 
     store.apply(ALICE, ops.claim(H, 2, new Uint8Array(65).fill(7)));
     const claims = await reader.claims(H);

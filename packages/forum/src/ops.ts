@@ -83,7 +83,10 @@ export function forumOps(contracts: ForumContracts, now: () => number = Date.now
       const about = fields.about?.trim();
       const avatarUrl = fields.avatarUrl?.trim();
       if (about) data.about = about.slice(0, 500);
-      if (avatarUrl) data.avatarUrl = avatarUrl.slice(0, 512);
+      if (avatarUrl) {
+        if (avatarUrl.length > 512) throw new Error('profile picture must be at most 512 characters');
+        data.avatarUrl = avatarUrl;
+      }
       return existing ? replace('forum', 'profile', existing.id, existing.revision, data) : create('forum', 'profile', data);
     },
 

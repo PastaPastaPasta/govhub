@@ -55,7 +55,7 @@ interface ThreadData {
 }
 
 function useThread(govHash: string) {
-  const { forum } = useForum();
+  const { forum, myProfile } = useForum();
   const [data, setData] = useState<ThreadData | null>(null);
   const latest = useRef<ThreadData | null>(null);
   latest.current = data;
@@ -89,7 +89,7 @@ function useThread(govHash: string) {
       posted.current = [...posted.current.filter((x) => x.id !== c.id), c];
       setData((d) => (d ? { ...d, comments: [...d.comments.filter((x) => x.id !== c.id), c] } : d));
       const d = latest.current;
-      if (!d || d.profiles.has(c.ownerId) || d.names.has(c.ownerId)) return;
+      if (!d || d.profiles.has(c.ownerId)) return;
       // a first comment in this thread: its author's profile (perhaps made a moment ago) was never read for it
       void Promise.all([forum.reader.profiles([c.ownerId]), forum.names([c.ownerId]).catch(() => new Map<string, string>())]).then(
         ([profiles, names]) =>
@@ -103,7 +103,13 @@ function useThread(govHash: string) {
     posted.current = posted.current.filter((x) => x.id !== id);
     setData((d) => (d ? { ...d, comments: d.comments.filter((x) => x.id !== id) } : d));
   }, []);
-  return { data, error, reload, add, remove };
+  const view = useMemo(() => {
+    if (!data || !myProfile) return data;
+    const profiles = new Map(data.profiles);
+    profiles.set(myProfile.ownerId, myProfile);
+    return { ...data, profiles };
+  }, [data, myProfile]);
+  return { data: view, error, reload, add, remove };
 }
 
 /**

@@ -2141,7 +2141,7 @@ details summary {
   font-size: 0.875rem;
   color: var(--ink-2);
 }
-.form input:not([type='checkbox']):not([type='radio']),
+.form input:not([type='checkbox']):not([type='radio']):not([type='file']),
 .form select,
 .form textarea {
   font: inherit;
@@ -2843,6 +2843,7 @@ li[data-status='now'] > .fund-dot {
   border-radius: var(--radius-s);
   flex: none;
   display: block;
+  object-fit: cover;
 }
 .avatar-bg {
   fill: var(--sunk);
@@ -2850,6 +2851,75 @@ li[data-status='now'] > .fund-dot {
 .avatar-wrap {
   display: inline-flex;
   flex: none;
+}
+.avatar-field {
+  display: grid;
+  gap: 0.5rem;
+}
+.avatar-field-label {
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+.avatar-preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.avatar-preview-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--sunk);
+}
+.avatar-preview-meta {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  min-inline-size: 0;
+}
+.avatar-preview-meta p {
+  margin: 0;
+}
+.avatar-remove-btn {
+  padding: 0.1875rem 0;
+  font-size: 0.8125rem;
+  margin-block-start: 0.125rem;
+}
+.form label.avatar-drop {
+  position: relative;
+  display: grid;
+  gap: 0.1875rem;
+  justify-items: center;
+  text-align: center;
+  padding: 0.875rem 0.75rem;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.form label.avatar-drop:hover,
+.form label.avatar-drop:focus-within,
+.form label.avatar-drop.avatar-drop-over {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.avatar-drop-title {
+  font-size: 0.875rem;
+  font-weight: 560;
+}
+.avatar-url-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.avatar-url-row .btn {
+  white-space: nowrap;
 }
 .author {
   display: inline-flex;
