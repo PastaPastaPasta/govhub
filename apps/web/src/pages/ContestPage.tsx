@@ -5,6 +5,7 @@ import { EVONODE_WEIGHT } from '@govhub/verify';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useForum } from '../app/forum.tsx';
+import { mergeMyProfile } from '../lib/social.ts';
 import { useDpnsNames } from '../ui/useDpnsNames.ts';
 import { AuthorName, Avatar } from '../ui/Identity.tsx';
 import { Discussion } from '../ui/Discussion.tsx';
@@ -63,8 +64,10 @@ function useIdentities(ids: readonly string[]): { names: ReadonlyMap<string, str
   }, [forum, key]);
   const merged = useMemo(() => {
     if (!myProfile) return profiles;
+    const picked = mergeMyProfile(profiles.get(myProfile.ownerId), myProfile, myProfile.ownerId);
+    if (!picked || picked === profiles.get(myProfile.ownerId)) return profiles;
     const next = new Map(profiles);
-    next.set(myProfile.ownerId, myProfile);
+    next.set(myProfile.ownerId, picked);
     return next;
   }, [profiles, myProfile]);
   return { names, profiles: merged };

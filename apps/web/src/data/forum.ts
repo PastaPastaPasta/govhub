@@ -1,6 +1,6 @@
 // The forum data source the UI uses: @govhub/forum's reader over live Platform (proof-verified evo-sdk queries) or
 // over the fixture store, plus DPNS names. Writes go through the signed-in Session, never through here.
-import { forumOps, ForumReader, MemoryStore, SCHEMAS, type DocReader, type ForumContracts, type ForumOps } from '@govhub/forum';
+import { DASHPAY_CONTRACT_ID, forumOps, ForumReader, MemoryStore, SCHEMAS, type DocReader, type ForumContracts, type ForumOps } from '@govhub/forum';
 import type { Registry } from '../config/registry.ts';
 import type { DataMode } from '../config/mode.ts';
 import { formatInt, shortHash } from '../lib/format.ts';
@@ -21,13 +21,14 @@ export interface ForumSource {
   names(ids: readonly string[]): Promise<Map<string, string>>;
 }
 
-export const contractsOf = (r: Registry): ForumContracts => ({ forum: r.forum.contractId, mod: r.forum.modContractId, gov: r.govContractId });
+export const contractsOf = (r: Registry): ForumContracts => ({ forum: r.forum.contractId, mod: r.forum.modContractId, gov: r.govContractId, dashpay: DASHPAY_CONTRACT_ID });
 
 export function liveForum(registry: Registry): ForumSource {
   const contracts = contractsOf(registry);
   const reader: DocReader = {
     async query(contract, q) {
-      return queryContract(registry, contracts[contract], SCHEMAS[contract], q);
+      const id = contract === 'dashpay' ? (contracts.dashpay ?? DASHPAY_CONTRACT_ID) : contracts[contract];
+      return queryContract(registry, id, SCHEMAS[contract], q);
     },
   };
   const dpns = createDpnsResolver(async (ids, { limit, startAfter }) => {

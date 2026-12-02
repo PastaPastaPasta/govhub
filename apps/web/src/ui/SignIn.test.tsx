@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   profile: null as Profile | null,
   myProfile: null as Profile | null,
   session: null as { identityId: string; label: string } | null,
+  authSource: null as string | null,
   writes: [] as unknown[],
 }));
 
@@ -18,6 +19,7 @@ const forum = {
   names: async () => new Map<string, string>(),
   reader: {
     profiles: async (ids: string[]) => new Map(h.profile && ids.includes(h.profile.ownerId) ? [[h.profile.ownerId, h.profile]] : []),
+    dashpayProfile: async (id: string) => (h.profile && h.profile.ownerId === id && h.profile.source === 'dashpay' ? h.profile : null),
   },
   ops: {
     profile: (fields: Record<string, unknown>, existing?: { id: string; revision: number }) => ({ action: existing ? 'replace' : 'create', type: 'profile', data: fields }),
@@ -42,7 +44,12 @@ vi.mock('../app/forum.tsx', () => ({
 }));
 vi.mock('../auth/context.tsx', () => ({
   OPEN_SIGNIN_EVENT: 'x',
-  useAuth: () => ({ session: null, restoring: false, openSheet: () => {}, signOut: () => {} }),
+  useAuth: () => ({
+    session: h.authSource ? { source: h.authSource } : null,
+    restoring: false,
+    openSheet: () => {},
+    signOut: () => {},
+  }),
 }));
 vi.mock('../app/context.tsx', () => ({ useApp: () => ({ theme: 'system', setTheme: () => {} }) }));
 
@@ -53,6 +60,7 @@ afterEach(() => {
   h.profile = null;
   h.myProfile = null;
   h.session = null;
+  h.authSource = null;
   h.writes = [];
   document.body.innerHTML = '';
 });
@@ -65,7 +73,6 @@ describe('Avatar fallback behavior', () => {
     expect(img).not.toBeNull();
     expect(img!.src).toBe(TINY_PNG);
 
-    // Simulate broken/undecodable image data
     img!.dispatchEvent(new Event('error'));
     await flush();
     expect(r.el.querySelector('img.avatar')).toBeNull();
@@ -78,6 +85,7 @@ describe('Avatar fallback behavior', () => {
     expect(truncated.length).toBe(512);
     const profile: Profile = { id: 'p1', ownerId: ID, revision: 1, displayName: 'Alice', avatarUrl: truncated };
     const r = await render(<Avatar id={ID} profile={profile} size={28} />);
+    await flush();
     expect(r.el.querySelector('img.avatar')).toBeNull();
     expect(r.el.querySelector('svg.avatar')).not.toBeNull();
     await r.unmount();
@@ -87,7 +95,7 @@ describe('Avatar fallback behavior', () => {
 describe('SessionControl topbar avatar and Edit Profile dialog', () => {
   it('renders the signed-in user avatar in the topbar button instead of always showing an identicon', async () => {
     h.session = { identityId: ID, label: 'recovery phrase' };
-    h.profile = { id: 'p1', ownerId: ID, revision: 1, displayName: 'Alice', avatarUrl: TINY_PNG };
+    h.profile = { id: 'p1', ownerId: ID, revision: 1, displayName: 'Alice', avatarUrl: TINY_PNG, source: 'dashpay' };
     const r = await render(
       <MemoryRouter>
         <SessionControl />
@@ -102,7 +110,7 @@ describe('SessionControl topbar avatar and Edit Profile dialog', () => {
 
   it('does not close Edit Profile when a drag starts inside an input and finishes on the dialog backdrop', async () => {
     h.session = { identityId: ID, label: 'recovery phrase' };
-    h.profile = { id: 'p1', ownerId: ID, revision: 1, displayName: 'Alice' };
+    h.profile = { id: 'p1', ownerId: ID, revision: 1, displayName: 'Alice', source: 'dashpay' };
     const r = await render(
       <MemoryRouter>
         <SessionControl />
@@ -115,18 +123,31 @@ describe('SessionControl topbar avatar and Edit Profile dialog', () => {
     dialog.close = closeSpy;
     dialog.getBoundingClientRect = () => ({ left: 200, right: 600, top: 100, bottom: 500, width: 400, height: 400, x: 200, y: 100, toJSON: () => ({}) });
 
-    // Start dragging inside the URL input, release outside the dialog (synthetic click lands on <dialog>)
     const urlInput = r.el.querySelector('[data-testid="avatar-url-input"]') as HTMLInputElement;
     urlInput.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 300, clientY: 350 }));
     dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 350 }));
     await flush();
     expect(closeSpy).not.toHaveBeenCalled();
 
-    // A genuine click that both starts and ends on the backdrop DOES close it
     dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 50, clientY: 350 }));
     dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 350 }));
     await flush();
     expect(closeSpy).toHaveBeenCalledTimes(1);
+    await r.unmount();
+  });
+
+  it('shows a read-only DashPay profile note when signed in with a forum-scoped Dash Wallet session', async () => {
+    h.session = { identityId: ID, label: 'Dash wallet, key 6 (HIGH)' };
+    h.authSource = 'wallet';
+    h.profile = { id: 'p1', ownerId: ID, revision: 1, displayName: 'Alice', source: 'dashpay' };
+    const r = await render(
+      <MemoryRouter>
+        <SessionControl />
+      </MemoryRouter>,
+    );
+    await flush();
+    expect(r.el.querySelector('[data-testid="wallet-profile-note"]')?.textContent).toMatch(/Dash Wallet/);
+    expect(r.el.querySelector('[data-testid="avatar-url-input"]')).toBeNull();
     await r.unmount();
   });
 });

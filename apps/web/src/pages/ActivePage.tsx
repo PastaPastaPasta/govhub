@@ -14,7 +14,7 @@ import { useCommentCounts } from '../ui/useCommentCounts.ts';
 import { useDpnsNames } from '../ui/useDpnsNames.ts';
 import { countNames, proposalHref, type Checked, type Row } from '../lib/view.ts';
 import { ACTIVE_SORT_LABEL, ACTIVE_SORT_NOTE, ACTIVE_SORTS, compareActive, isPassing, matches, proposalFields, readActive, STATUS_LABEL, STATUSES, statusOk, writeActive, type Status } from '../lib/listQuery.ts';
-import { authorLabel } from '../lib/social.ts';
+import { authorLabel, mergeMyProfile } from '../lib/social.ts';
 import { ChipChoice, ChipToggle, NoMatches, ResultCount, SearchField, SortSelect, useQueryState } from '../ui/ListControls.tsx';
 import { useUnvoted } from '../ui/useUnvoted.ts';
 
@@ -35,8 +35,10 @@ function useProfiles(ids: readonly string[]): ReadonlyMap<string, Profile> {
   }, [forum, key]);
   return useMemo(() => {
     if (!myProfile) return map;
+    const merged = mergeMyProfile(map.get(myProfile.ownerId), myProfile, myProfile.ownerId);
+    if (!merged || merged === map.get(myProfile.ownerId)) return map;
     const next = new Map(map);
-    next.set(myProfile.ownerId, myProfile);
+    next.set(myProfile.ownerId, merged);
     return next;
   }, [map, myProfile]);
 }

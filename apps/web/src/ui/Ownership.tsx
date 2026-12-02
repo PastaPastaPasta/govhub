@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CLAIM_METHOD, COSTS, packPostBody, postCost, PostTooLargeError, POST_MAX_COMPRESSED, unpackPostBody, type Profile, type ProposalPost } from '@govhub/forum';
 import { CLAIM_METHOD_LABEL, checkClaimSignature, claimMessage, decodeAddress, decodeSignature, hexToBytes, p2pkhAddress, verifyClaims, type ClaimVerdict } from '@govhub/verify';
-import { claimWarning, rejectedChip } from '../lib/social.ts';
+import { claimWarning, mergeMyProfile, rejectedChip } from '../lib/social.ts';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { attestorsFor } from '../config/registry.ts';
@@ -93,8 +93,9 @@ function useIdentityNames(id: string | null) {
     };
   }, [forum, id]);
   if (!id) return null;
-  if (myProfile && myProfile.ownerId === id) return { id, profile: myProfile, dpns: dpns.get(id) };
-  return state?.id === id ? { ...state, dpns: dpns.get(id) } : null;
+  const fetched = state?.id === id ? state.profile : undefined;
+  const merged = mergeMyProfile(fetched, myProfile, id);
+  return merged || state?.id === id ? { id, profile: merged, dpns: dpns.get(id) } : null;
 }
 
 /**

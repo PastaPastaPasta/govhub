@@ -2849,8 +2849,25 @@ li[data-status='now'] > .fund-dot {
   fill: var(--sunk);
 }
 .avatar-wrap {
+  position: relative;
   display: inline-flex;
   flex: none;
+}
+.avatar-dot-bad {
+  position: absolute;
+  inset-block-end: -2px;
+  inset-inline-end: -2px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--fail);
+  border: 1.5px solid var(--surface);
+}
+.avatar-verify-line {
+  overflow-wrap: anywhere;
+}
+.avatar-verify-ok {
+  color: var(--pass);
 }
 .avatar-field {
   display: grid;

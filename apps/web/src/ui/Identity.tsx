@@ -1,13 +1,13 @@
-// Who wrote something: avatar, display name (self-chosen, so never trusted for identity), the DPNS name when the
-// identity has one (unique, proof-verified), and the short identity id. Avatars from arbitrary URLs are never
-// loaded (privacy and the CSP); only small inline data: images are shown, everything else gets an identicon.
+// Who wrote something: avatar (DashPay profile photo, semantic-hash checked via dHash, else an identicon), display name
+// (self-chosen, so never trusted for identity), the DPNS name when the identity has one (unique, proof-verified), and
+// the short identity id.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { sha256 } from '@noble/hashes/sha2.js';
 import type { Profile } from '@govhub/forum';
 import { shortHash, urlHost } from '../lib/format.ts';
 import { authorLabel } from '../lib/social.ts';
 import { useForum } from '../app/forum.tsx';
-import { isAvatarDataUri } from './avatarImage.ts';
+import { bytesToHex, isAvatarDataUri, verifyProfileAvatar, type AvatarVerifyResult } from './avatarImage.ts';
 import { useDpnsNames } from './useDpnsNames.ts';
 
 /** A 5×5 mirrored identicon from the identity id. Hues avoid the violet band. */
@@ -30,14 +30,104 @@ export function Identicon({ id, size = 28 }: { id: string; size?: number }) {
   );
 }
 
-export function Avatar({ id, profile, size = 28 }: { id: string; profile?: Profile | undefined; size?: number }) {
+/** Verifies a profile's avatar against its DashPay `avatarFingerprint` (dHash semantic hash). */
+export function useVerifiedAvatar(url: string | undefined, fingerprint: Uint8Array | undefined): AvatarVerifyResult | { status: 'loading' } {
+  const fpHex = fingerprint && fingerprint.length === 8 ? bytesToHex(fingerprint) : '';
+  // Legacy inline data: image without a DashPay fingerprint renders synchronously with no flash.
+  const syncInline = !!url && !fpHex && url.startsWith('data:') && isAvatarDataUri(url);
+  const [state, setState] = useState<{ key: string; res: AvatarVerifyResult } | null>(null);
+  const key = `${url ?? ''}|${fpHex}`;
+
+  useEffect(() => {
+    if (!url || syncInline) return;
+    let live = true;
+    void verifyProfileAvatar(url, fingerprint).then((res) => {
+      if (live) setState({ key, res });
+    });
+    return () => {
+      live = false;
+    };
+  }, [url, fpHex, key, syncInline]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!url) return { status: 'none' };
+  if (syncInline) return { status: 'inline', src: url };
+  if (state && state.key === key) return state.res;
+  return { status: 'loading' };
+}
+
+export function Avatar({ id, profile, size = 28, previewSrc }: { id: string; profile?: Profile | undefined; size?: number; previewSrc?: string | undefined }) {
   const url = profile?.avatarUrl;
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  if (url && isAvatarDataUri(url) && failedUrl !== url) {
-    return <img className="avatar" src={url} width={size} height={size} alt="" onError={() => setFailedUrl(url)} />;
+  const verified = useVerifiedAvatar(previewSrc ? undefined : url, profile?.avatarFingerprint);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  // Freshly imported image preview in Edit Profile (already fetched & dHash-computed).
+  if (previewSrc && failedSrc !== previewSrc) {
+    const fpHex = profile?.avatarFingerprint?.length === 8 ? bytesToHex(profile.avatarFingerprint) : null;
+    return (
+      <span
+        className="avatar-wrap"
+        data-avatar-verify="verified"
+        data-dhash-distance="0"
+        title={fpHex ? `Picture verified by DashPay semantic hash (dHash ${fpHex})` : undefined}
+      >
+        <img className="avatar" src={previewSrc} width={size} height={size} alt="" onError={() => setFailedSrc(previewSrc)} />
+      </span>
+    );
   }
+
+  if (verified.status === 'verified' && failedSrc !== verified.src) {
+    return (
+      <span
+        className="avatar-wrap"
+        data-avatar-verify="verified"
+        data-dhash-distance={String(verified.distance)}
+        title={`Picture verified by DashPay semantic hash (dHash ${verified.actualHex}, distance ${verified.distance}/64)`}
+      >
+        <img className="avatar" src={verified.src} width={size} height={size} alt="" onError={() => setFailedSrc(verified.src)} />
+      </span>
+    );
+  }
+
+  if (verified.status === 'inline' && failedSrc !== verified.src) {
+    return (
+      <span className="avatar-wrap" data-avatar-verify="inline">
+        <img className="avatar" src={verified.src} width={size} height={size} alt="" onError={() => setFailedSrc(verified.src)} />
+      </span>
+    );
+  }
+
+  if (verified.status === 'unverified-cors' && failedSrc !== verified.src) {
+    return (
+      <span
+        className="avatar-wrap"
+        data-avatar-verify="unverified"
+        title={`Picture from ${urlHost(url ?? '') ?? 'external host'} (semantic hash not checked: host blocks cross-site reads)`}
+      >
+        <img className="avatar" src={verified.src} width={size} height={size} alt="" referrerPolicy="no-referrer" onError={() => setFailedSrc(verified.src)} />
+      </span>
+    );
+  }
+
+  if (verified.status === 'mismatch') {
+    return (
+      <span
+        className="avatar-wrap avatar-mismatch"
+        data-avatar-verify="mismatch"
+        data-dhash-distance={String(verified.distance)}
+        title={`Picture hidden: failed DashPay semantic hash check (dHash distance ${verified.distance}/64; expected ${verified.expectedHex}, got ${verified.actualHex})`}
+      >
+        <Identicon id={id} size={size} />
+        <span className="avatar-dot-bad" aria-hidden="true" />
+      </span>
+    );
+  }
+
   return (
-    <span title={url ? `avatar at ${urlHost(url) ?? 'an unsupported URL'} not loaded` : undefined} className="avatar-wrap">
+    <span
+      title={url && verified.status === 'error' ? `avatar at ${urlHost(url) ?? 'an unsupported URL'} not loaded (${verified.reason})` : undefined}
+      className="avatar-wrap"
+      data-avatar-verify={url ? (verified.status === 'loading' ? 'loading' : 'error') : 'none'}
+    >
       <Identicon id={id} size={size} />
     </span>
   );

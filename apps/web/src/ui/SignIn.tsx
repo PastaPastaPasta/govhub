@@ -2,13 +2,13 @@
 // identity, recovery phrase, pasted key; sample identities in fixture mode). Signed in: identity, balance, profile editing, top-up and passkeys, and sign-out.
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { cleanName, COSTS, nameProblem, type Profile } from '@govhub/forum';
+import { cleanName, COSTS, DASHPAY_AVATAR_URL_MAX, DASHPAY_DISPLAY_NAME_MAX, nameProblem, type Profile } from '@govhub/forum';
 import { useApp, type Theme } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { OPEN_SIGNIN_EVENT, useAuth } from '../auth/context.tsx';
-import { errText, formatCredits, shortHash } from '../lib/format.ts';
-import { AVATAR_MAX_CHARS, importAvatarFile, importAvatarUrl, isAvatarDataUri } from './avatarImage.ts';
-import { Avatar } from './Identity.tsx';
+import { errText, formatCredits, shortHash, urlHost } from '../lib/format.ts';
+import { bytesToHex, importAvatarFile, importAvatarUrl, type ImportedAvatar } from './avatarImage.ts';
+import { Avatar, useVerifiedAvatar } from './Identity.tsx';
 import { useDpnsNames } from './useDpnsNames.ts';
 import { useAction } from './useAction.ts';
 import { WriteError } from './WriteError.tsx';
@@ -49,6 +49,7 @@ export function SessionControl() {
   const menu = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const backdropDown = useRef(false);
+  const saveSeq = useRef(0);
   const [loadedProfile, setLoadedProfile] = useState<Profile | null>(null);
   const id = session?.identityId ?? '';
   const dpns = useDpnsNames([id]).get(id) ?? null;
@@ -69,9 +70,10 @@ export function SessionControl() {
       return;
     }
     let live = true;
+    const seq = saveSeq.current;
     forum.reader.profiles([session.identityId]).then(
       (m) => {
-        if (!live) return;
+        if (!live || saveSeq.current !== seq) return;
         const p = m.get(session.identityId) ?? null;
         setLoadedProfile(p);
         setMyProfile?.(p);
@@ -83,6 +85,7 @@ export function SessionControl() {
     };
   }, [session, forum, setMyProfile]);
   const onSaved = (p: Profile) => {
+    saveSeq.current++;
     setLoadedProfile(p);
     setMyProfile?.(p);
   };
@@ -186,9 +189,19 @@ export function SessionControl() {
 
 function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Profile): void }) {
   const { forum, session, write } = useForum();
+  const auth = useAuth();
+  const walletBound = auth.session?.source === 'wallet';
+  /** Existing DashPay profile on Platform (null = none yet, undefined = loading). */
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [name, setName] = useState('');
-  const [avatar, setAvatar] = useState('');
+  /** Current draft picture: either existing DashPay triplet or a freshly imported URL/file. */
+  const [draftAvatar, setDraftAvatar] = useState<{
+    avatarUrl: string;
+    avatarHash?: Uint8Array;
+    avatarFingerprint?: Uint8Array;
+    previewSrc?: string;
+    fresh?: boolean;
+  } | null>(null);
   const [urlInput, setUrlInput] = useState('');
   const [importing, setImporting] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -204,25 +217,38 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
   useEffect(() => {
     if (!session) return;
     let live = true;
-    forum.reader.profiles([session.identityId]).then(
-      (m) => {
-        if (!live) return;
-        const p = m.get(session.identityId) ?? null;
-        setProfile(p);
-        setName(p?.displayName ?? '');
-        setAvatar(p?.avatarUrl ?? '');
-      },
-      () => live && setProfile(null),
-    );
+    const readDashPay = typeof forum.reader.dashpayProfile === 'function' ? forum.reader.dashpayProfile(session.identityId).catch(() => null) : Promise.resolve(null);
+    const readAny = forum.reader.profiles([session.identityId]).then((m) => m.get(session.identityId) ?? null, () => null);
+    void Promise.all([readDashPay, readAny]).then(([dp, anyP]) => {
+      if (!live) return;
+      const existing = dp ?? (anyP?.source === 'dashpay' ? anyP : null);
+      setProfile(existing);
+      const initialName = (existing?.displayName || anyP?.displayName || '').slice(0, DASHPAY_DISPLAY_NAME_MAX);
+      setName(initialName);
+      if (existing?.avatarUrl) {
+        setDraftAvatar({
+          avatarUrl: existing.avatarUrl,
+          avatarHash: existing.avatarHash,
+          avatarFingerprint: existing.avatarFingerprint,
+        });
+      } else {
+        setDraftAvatar(null);
+      }
+    });
     return () => {
       live = false;
       importAbort.current?.abort();
     };
   }, [forum, session]);
 
+  const verifiedExisting = useVerifiedAvatar(
+    draftAvatar && !draftAvatar.fresh ? draftAvatar.avatarUrl : undefined,
+    draftAvatar && !draftAvatar.fresh ? draftAvatar.avatarFingerprint : undefined,
+  );
+
   if (!session) return null;
 
-  const startImport = async (task: (signal: AbortSignal) => Promise<string>, clearUrl = false) => {
+  const startImport = async (task: (signal: AbortSignal) => Promise<ImportedAvatar>, clearUrl = false) => {
     importAbort.current?.abort();
     const ac = new AbortController();
     importAbort.current = ac;
@@ -230,9 +256,15 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
     setPicError(null);
     setSaved(false);
     try {
-      const uri = await task(ac.signal);
+      const imp = await task(ac.signal);
       if (ac.signal.aborted) return;
-      setAvatar(uri);
+      setDraftAvatar({
+        avatarUrl: imp.avatarUrl,
+        avatarHash: imp.avatarHash,
+        avatarFingerprint: imp.avatarFingerprint,
+        previewSrc: imp.previewSrc,
+        fresh: true,
+      });
       if (clearUrl) setUrlInput('');
     } catch (err) {
       if (ac.signal.aborted) return;
@@ -269,6 +301,7 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
   };
 
   const handlePaste = (e: ClipboardEvent) => {
+    if (walletBound) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const it of items) {
@@ -299,10 +332,15 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
     }
   };
 
-  const clearPicture = () => {
+  const cancelImport = () => {
     importAbort.current?.abort();
+    importAbort.current = null;
     setImporting(false);
-    setAvatar('');
+  };
+
+  const clearPicture = () => {
+    cancelImport();
+    setDraftAvatar(null);
     setUrlInput('');
     setPicError(null);
     setSaved(false);
@@ -311,158 +349,328 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
 
   // Invisible or text-direction characters and badge text are refused (D-035): they let a name pass for another or for a label.
   const problem = name.trim() ? nameProblem(name) : null;
-  const avatarValid = !avatar || isAvatarDataUri(avatar);
   const hasPendingUrl = !!urlInput.trim();
-  const previewProfile: Profile | undefined = avatar ? { id: profile?.id ?? '', ownerId: session.identityId, revision: profile?.revision ?? 1, displayName: name || 'You', avatarUrl: avatar } : undefined;
+  const hasAnyContent = !!name.trim() || !!draftAvatar || !!profile?.about || !!profile?.extra;
+  const incompleteLegacyAvatar = !!draftAvatar && (!draftAvatar.avatarHash || !draftAvatar.avatarFingerprint);
+
+  const previewProfile: Profile | undefined = draftAvatar
+    ? {
+        id: profile?.id ?? '',
+        ownerId: session.identityId,
+        revision: profile?.revision ?? 1,
+        displayName: name || 'You',
+        avatarUrl: draftAvatar.avatarUrl,
+        avatarHash: draftAvatar.avatarHash,
+        avatarFingerprint: draftAvatar.avatarFingerprint,
+        source: 'dashpay',
+      }
+    : undefined;
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    if (problem || importing) return;
+    if (walletBound || problem || importing || !hasAnyContent) return;
     if (hasPendingUrl) {
       setPicError('Click Load to import that image URL first, or clear the URL box.');
+      return;
+    }
+    if (incompleteLegacyAvatar) {
+      setPicError('Reload or replace this picture so its DashPay semantic hash can be saved.');
       return;
     }
     setSaved(false);
     setPicError(null);
     void run(async () => {
-      const nextAvatar = avatar.trim();
-      const r = await write(forum.ops.profile({ displayName: name, ...(profile?.about ? { about: profile.about } : {}), avatarUrl: nextAvatar }, profile ?? undefined));
+      const r = await write(
+        forum.ops.profile(
+          {
+            displayName: name.trim() || undefined,
+            ...(profile?.about ? { about: profile.about } : {}),
+            ...(draftAvatar
+              ? {
+                  avatarUrl: draftAvatar.avatarUrl,
+                  avatarHash: draftAvatar.avatarHash,
+                  avatarFingerprint: draftAvatar.avatarFingerprint,
+                }
+              : {}),
+            ...(profile?.extra ? { extra: profile.extra } : {}),
+          },
+          profile ?? undefined,
+        ),
+      );
       const nextProfile: Profile = {
         id: r.id,
         ownerId: session.identityId,
         revision: r.revision ?? 1,
         displayName: name.trim(),
         ...(profile?.about ? { about: profile.about } : {}),
-        ...(nextAvatar ? { avatarUrl: nextAvatar } : {}),
+        ...(draftAvatar
+          ? {
+              avatarUrl: draftAvatar.avatarUrl,
+              avatarHash: draftAvatar.avatarHash,
+              avatarFingerprint: draftAvatar.avatarFingerprint,
+            }
+          : {}),
+        source: 'dashpay',
+        ...(profile?.extra ? { extra: profile.extra } : {}),
       };
       setProfile(nextProfile);
+      setDraftAvatar(
+        draftAvatar
+          ? {
+              avatarUrl: draftAvatar.avatarUrl,
+              avatarHash: draftAvatar.avatarHash,
+              avatarFingerprint: draftAvatar.avatarFingerprint,
+            }
+          : null,
+      );
       onSaved(nextProfile);
       setSaved(true);
     });
   };
+
+  const renderStatus = () => {
+    if (importing) {
+      return (
+        <p className="small muted" role="status">
+          <span className="spinner" aria-hidden="true" /> Loading picture &amp; computing semantic hash…
+        </p>
+      );
+    }
+    if (!draftAvatar) {
+      return (
+        <p className="small muted" data-testid="avatar-status">
+          Using your identity pattern.
+        </p>
+      );
+    }
+    const fpHex = draftAvatar.avatarFingerprint?.length === 8 ? bytesToHex(draftAvatar.avatarFingerprint) : null;
+    const isExternal = !draftAvatar.avatarUrl.startsWith('data:');
+    const host = isExternal ? urlHost(draftAvatar.avatarUrl) : null;
+
+    if (draftAvatar.fresh) {
+      return (
+        <>
+          <p className="small" data-testid="avatar-status">
+            {isExternal ? (
+              <>
+                External picture from <b>{host ?? 'URL'}</b>
+              </>
+            ) : (
+              <>
+                Inline picture ready <span className="muted">({draftAvatar.avatarUrl.length} / {DASHPAY_AVATAR_URL_MAX} chars)</span>
+              </>
+            )}
+          </p>
+          {fpHex && (
+            <p className="small avatar-verify-line avatar-verify-ok" data-testid="avatar-dhash">
+              ✓ Semantic hash (dHash) <code className="mono-ish">{fpHex}</code>
+            </p>
+          )}
+        </>
+      );
+    }
+
+    // Existing saved DashPay avatar: show live semantic-hash verification result
+    if (verifiedExisting.status === 'loading') {
+      return (
+        <p className="small muted" data-testid="avatar-status">
+          <span className="spinner" aria-hidden="true" /> Checking DashPay semantic hash…
+        </p>
+      );
+    }
+    if (verifiedExisting.status === 'verified') {
+      return (
+        <>
+          <p className="small" data-testid="avatar-status">
+            {isExternal ? (
+              <>
+                DashPay picture from <b>{host ?? 'URL'}</b>
+              </>
+            ) : (
+              <>
+                Inline DashPay picture <span className="muted">({draftAvatar.avatarUrl.length} / {DASHPAY_AVATAR_URL_MAX} chars)</span>
+              </>
+            )}
+          </p>
+          <p className="small avatar-verify-line avatar-verify-ok" data-testid="avatar-dhash">
+            ✓ Semantic hash verified · dHash <code className="mono-ish">{verifiedExisting.actualHex}</code>{' '}
+            <span className="muted">(distance {verifiedExisting.distance}/64)</span>
+          </p>
+        </>
+      );
+    }
+    if (verifiedExisting.status === 'mismatch') {
+      return (
+        <>
+          <p className="error small" data-testid="avatar-status">
+            Picture hidden: external image no longer matches its DashPay semantic hash.
+          </p>
+          <p className="error small avatar-verify-line" data-testid="avatar-dhash">
+            ✕ dHash mismatch (distance {verifiedExisting.distance}/64; expected <code className="mono-ish">{verifiedExisting.expectedHex}</code>)
+          </p>
+        </>
+      );
+    }
+    if (verifiedExisting.status === 'unverified-cors') {
+      return (
+        <>
+          <p className="small" data-testid="avatar-status">
+            DashPay picture from <b>{host ?? 'external host'}</b>
+          </p>
+          <p className="small muted avatar-verify-line" data-testid="avatar-dhash">
+            ○ Semantic hash not checked (host blocks cross-site reads){fpHex ? <> · dHash <code className="mono-ish">{fpHex}</code></> : null}
+          </p>
+        </>
+      );
+    }
+    return (
+      <p className="error small" data-testid="avatar-status">
+        Saved picture could not be loaded ({verifiedExisting.status === 'error' ? verifiedExisting.reason : 'unsupported'}). Set a new one or remove it.
+      </p>
+    );
+  };
+
   return (
     <form className="form" onSubmit={save} onPaste={handlePaste}>
       <h2 id="session-title">Your profile</h2>
-      <p className="small muted">Your name and picture next to your comments. Anyone can read them; they're stored on Dash Platform.</p>
-      <label>
-        Display name
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} required aria-describedby="name-problem" />
-      </label>
-      {problem && (
-        <p className="error small" id="name-problem" data-testid="name-problem">
-          {problem}
-        </p>
-      )}
-      <div className="avatar-field">
-        <span className="avatar-field-label">Picture</span>
-        <div className="avatar-preview-row">
-          <div className="avatar-preview-box" data-testid="avatar-preview">
-            <Avatar id={session.identityId} profile={previewProfile} size={48} />
+      <p className="small muted">Uses your DashPay profile on Dash Platform (shared with DashPay and Dash Evo Tool). Anyone can read it.</p>
+      {walletBound ? (
+        <>
+          <div className="avatar-preview-row">
+            <div className="avatar-preview-box" data-testid="avatar-preview">
+              <Avatar id={session.identityId} profile={previewProfile} size={48} />
+            </div>
+            <div className="avatar-preview-meta">
+              <p className="small">
+                <b>{name || 'No display name set'}</b>
+              </p>
+              {renderStatus()}
+            </div>
           </div>
-          <div className="avatar-preview-meta">
-            {importing ? (
-              <p className="small muted" role="status">
-                <span className="spinner" aria-hidden="true" /> Preparing picture…
-              </p>
-            ) : avatar && avatarValid ? (
-              <p className="small" data-testid="avatar-status">
-                Custom picture ready <span className="muted">({avatar.length} / {AVATAR_MAX_CHARS} chars)</span>
-              </p>
-            ) : avatar && !avatarValid ? (
-              <p className="error small" data-testid="avatar-status">
-                Your saved picture can’t be displayed (unsupported or cut off). Drop a new image or remove it.
-              </p>
-            ) : (
-              <p className="small muted" data-testid="avatar-status">
-                Using your identity pattern.
-              </p>
-            )}
-            <p className="small muted">Stored inline on Dash Platform so readers never connect to external image hosts.</p>
-            {avatar && (
-              <button type="button" className="btn btn-quiet avatar-remove-btn" onClick={clearPicture} disabled={importing} data-testid="avatar-remove">
-                Remove picture
-              </button>
-            )}
-          </div>
-        </div>
-        <label
-          htmlFor={fileId}
-          className={`avatar-drop${dragging ? ' avatar-drop-over' : ''}`}
-          data-testid="avatar-dropzone"
-          onDragEnter={(e) => {
-            e.preventDefault();
-            dragDepth.current++;
-            setDragging(true);
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'copy';
-          }}
-          onDragLeave={(e) => {
-            e.preventDefault();
-            dragDepth.current = Math.max(0, dragDepth.current - 1);
-            if (dragDepth.current === 0) setDragging(false);
-          }}
-          onDrop={handleDrop}
-        >
-          <input
-            ref={fileInput}
-            id={fileId}
-            type="file"
-            accept="image/*"
-            className="visually-hidden"
-            disabled={importing}
-            onChange={(e) => {
-              handleFile(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-            data-testid="avatar-file-input"
-          />
-          <span className="avatar-drop-title">Drop an image here, or choose a file</span>
-          <span className="small muted">Cropped to a square and resized automatically (you can also paste an image).</span>
-        </label>
-        <div className="avatar-url-row">
-          <label htmlFor={urlId} className="visually-hidden">
-            Image URL
-          </label>
-          <input
-            id={urlId}
-            type="text"
-            inputMode="url"
-            value={urlInput}
-            onChange={(e) => {
-              setUrlInput(e.target.value);
-              setPicError(null);
-            }}
-            onKeyDown={handleUrlKeyDown}
-            onPaste={handleUrlPaste}
-            placeholder="Or paste an image URL (https://…)"
-            spellCheck={false}
-            autoComplete="off"
-            disabled={importing}
-            data-testid="avatar-url-input"
-          />
-          <button type="button" className="btn" onClick={() => handleLoadUrl()} disabled={importing || !urlInput.trim()} data-testid="avatar-url-load">
-            {importing ? 'Loading…' : 'Load'}
-          </button>
-        </div>
-        {picError && (
-          <p className="error small" role="alert" data-testid="avatar-error">
-            {picError}
+          <p className="notice-box small" data-testid="wallet-profile-note">
+            You signed in with your Dash Wallet, whose session key is scoped to govhub’s forum contract. Edit your DashPay profile in your Dash Wallet — updates
+            there appear here automatically.
           </p>
-        )}
-      </div>
-      <p className="muted small">Saving costs about {formatCredits(profile ? COSTS.profileReplace : COSTS.profileCreate, true)} from your balance.</p>
-      {saved && <p className="notice">Profile saved on Platform.</p>}
-      <WriteError error={error} needsTopUp={needsTopUp} onTopUp={onDone} />
-      <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={busy || importing || profile === undefined || !name.trim() || !!problem}>
-          {busy ? 'Saving…' : profile ? 'Save profile' : 'Create profile'}
-        </button>
-        <button type="button" className="btn btn-quiet" onClick={onDone}>
-          Close
-        </button>
-      </div>
+          <div className="form-actions">
+            <button type="button" className="btn btn-primary" onClick={onDone}>
+              Close
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <label>
+            <span>
+              Display name <span className="small muted">(up to {DASHPAY_DISPLAY_NAME_MAX} characters)</span>
+            </span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={DASHPAY_DISPLAY_NAME_MAX} aria-describedby="name-problem" />
+          </label>
+          {problem && (
+            <p className="error small" id="name-problem" data-testid="name-problem">
+              {problem}
+            </p>
+          )}
+          <div className="avatar-field">
+            <span className="avatar-field-label">Picture</span>
+            <div className="avatar-preview-row">
+              <div className="avatar-preview-box" data-testid="avatar-preview">
+                <Avatar id={session.identityId} profile={previewProfile} previewSrc={draftAvatar?.previewSrc} size={48} />
+              </div>
+              <div className="avatar-preview-meta">
+                {renderStatus()}
+                {draftAvatar && (
+                  <button type="button" className="btn btn-quiet avatar-remove-btn" onClick={clearPicture} disabled={importing} data-testid="avatar-remove">
+                    Remove picture
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="avatar-url-row">
+              <label htmlFor={urlId} className="visually-hidden">
+                Image URL
+              </label>
+              <input
+                id={urlId}
+                type="text"
+                inputMode="url"
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  setPicError(null);
+                }}
+                onKeyDown={handleUrlKeyDown}
+                onPaste={handleUrlPaste}
+                placeholder="Paste an image URL (https://…)"
+                spellCheck={false}
+                autoComplete="off"
+                disabled={importing}
+                data-testid="avatar-url-input"
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => (importing ? cancelImport() : handleLoadUrl())}
+                disabled={!importing && !urlInput.trim()}
+                data-testid="avatar-url-load"
+              >
+                {importing ? 'Cancel' : 'Load'}
+              </button>
+            </div>
+            <label
+              htmlFor={fileId}
+              className={`avatar-drop${dragging ? ' avatar-drop-over' : ''}`}
+              data-testid="avatar-dropzone"
+              onDragEnter={(e) => {
+                e.preventDefault();
+                dragDepth.current++;
+                setDragging(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                dragDepth.current = Math.max(0, dragDepth.current - 1);
+                if (dragDepth.current === 0) setDragging(false);
+              }}
+              onDrop={handleDrop}
+            >
+              <input
+                ref={fileInput}
+                id={fileId}
+                type="file"
+                accept="image/*"
+                className="visually-hidden"
+                disabled={importing}
+                onChange={(e) => {
+                  handleFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+                data-testid="avatar-file-input"
+              />
+              <span className="avatar-drop-title">Or drop an image here / choose a file</span>
+              <span className="small muted">Stored inline on your DashPay profile (no external host needed; you can also paste an image).</span>
+            </label>
+            {picError && (
+              <p className="error small" role="alert" data-testid="avatar-error">
+                {picError}
+              </p>
+            )}
+          </div>
+          <p className="muted small">Saving updates your DashPay profile (~{formatCredits(profile ? COSTS.profileReplace : COSTS.profileCreate, true)}).</p>
+          {saved && <p className="notice">DashPay profile saved on Platform.</p>}
+          <WriteError error={error} needsTopUp={needsTopUp} onTopUp={onDone} />
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy || importing || profile === undefined || !hasAnyContent || !!problem}>
+              {busy ? 'Saving…' : profile ? 'Save profile' : 'Create profile'}
+            </button>
+            <button type="button" className="btn btn-quiet" onClick={onDone}>
+              Close
+            </button>
+          </div>
+        </>
+      )}
     </form>
   );
 }

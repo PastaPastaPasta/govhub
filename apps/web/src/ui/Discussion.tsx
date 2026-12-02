@@ -25,7 +25,7 @@ import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import type { Provenance } from '../data/types.ts';
 import { errText, formatAgoMs, formatCredits, formatInt } from '../lib/format.ts';
-import { authorText, windowRoots, type Featured } from '../lib/social.ts';
+import { authorText, mergeMyProfile, windowRoots, type Featured } from '../lib/social.ts';
 import { Composer } from './Composer.tsx';
 import { HiddenToggle } from './HiddenToggle.tsx';
 import { AuthorName, Avatar } from './Identity.tsx';
@@ -105,8 +105,10 @@ function useThread(govHash: string) {
   }, []);
   const view = useMemo(() => {
     if (!data || !myProfile) return data;
+    const picked = mergeMyProfile(data.profiles.get(myProfile.ownerId), myProfile, myProfile.ownerId);
+    if (!picked || picked === data.profiles.get(myProfile.ownerId)) return data;
     const profiles = new Map(data.profiles);
-    profiles.set(myProfile.ownerId, myProfile);
+    profiles.set(myProfile.ownerId, picked);
     return { ...data, profiles };
   }, [data, myProfile]);
   return { data: view, error, reload, add, remove };

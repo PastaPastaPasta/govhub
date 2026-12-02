@@ -135,7 +135,10 @@ describe('writes and reads through the linted queries', () => {
     const r = ops.react({ commentId: ALICE }, 1);
     expect(r.action === 'create' && typeof r.data.$updatedAt).toBe('number');
     const p = ops.profile({ displayName: 'a' });
-    expect(p.action === 'create' && p.data.$createdAt).toBeUndefined();
+    expect(p.action === 'create' && typeof p.data.$createdAt).toBe('number');
+    expect(p.action === 'create' && typeof p.data.$updatedAt).toBe('number');
+    const s = ops.blockSubs([], false);
+    expect(s.action === 'create' && s.data.$createdAt).toBeUndefined();
   });
 
   it('reactions: create, flip by replace, clear by delete; one per owner and target', async () => {
@@ -180,11 +183,33 @@ describe('writes and reads through the linted queries', () => {
 
   it('profiles, claims, posts, blocks and subscriptions round-trip', async () => {
     const { store, reader, ops } = setup();
-    store.apply(ALICE, ops.profile({ displayName: 'Alice', avatarUrl: 'https://x.org/a.png' }));
+    const avatarHash = new Uint8Array(32).fill(5);
+    const avatarFingerprint = new Uint8Array(8).fill(9);
+    const coreAddr = new Uint8Array(21).fill(0x00);
+    const createdProfile = store.apply(
+      ALICE,
+      ops.profile({ displayName: 'Alice', about: 'Bio', avatarUrl: 'https://x.org/a.png', avatarHash, avatarFingerprint, extra: { corePaymentAddress: coreAddr } }),
+    );
+    // Legacy forum.profile fallback when no DashPay profile exists:
+    store.seed('forum', 'profile', BOB, { displayName: 'LegacyBob' });
     const profiles = await reader.profiles([ALICE, BOB]);
-    expect(profiles.get(ALICE)).toMatchObject({ displayName: 'Alice', avatarUrl: 'https://x.org/a.png', revision: 1 });
-    expect(profiles.has(BOB)).toBe(false);
-    expect(() => ops.profile({ displayName: 'Alice', avatarUrl: `data:image/png;base64,${'A'.repeat(500)}` })).toThrow(/512/);
+    expect(profiles.get(ALICE)).toMatchObject({
+      displayName: 'Alice',
+      about: 'Bio',
+      avatarUrl: 'https://x.org/a.png',
+      avatarHash,
+      avatarFingerprint,
+      source: 'dashpay',
+      extra: { corePaymentAddress: coreAddr },
+      revision: 1,
+    });
+    expect(profiles.get(BOB)).toMatchObject({ displayName: 'LegacyBob', source: 'forum' });
+    expect((await reader.dashpayProfile(ALICE))?.id).toBe(createdProfile.id);
+    expect(await reader.dashpayProfile(BOB)).toBeNull();
+    // DashPay dependentRequired: avatarUrl requires 32B avatarHash + 8B avatarFingerprint, max 2048 chars
+    expect(() => ops.profile({ displayName: 'Alice', avatarUrl: 'https://x.org/a.png' })).toThrow(/avatarHash/);
+    expect(() => ops.profile({ displayName: 'Alice', avatarUrl: 'https://x.org/a.png', avatarHash })).toThrow(/avatarFingerprint/);
+    expect(() => ops.profile({ displayName: 'Alice', avatarUrl: `https://x.org/${'a'.repeat(2050)}`, avatarHash, avatarFingerprint })).toThrow(/2048/);
 
     store.apply(ALICE, ops.claim(H, 2, new Uint8Array(65).fill(7)));
     const claims = await reader.claims(H);

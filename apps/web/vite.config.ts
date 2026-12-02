@@ -15,7 +15,8 @@ export const CSP = [
   // the verification and badge workers; evo-sdk's WASM is a separate asset now, so its blob: decompress worker is gone
   "worker-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  // https: allows external DashPay profile avatars (semantic-hash verified in Identity.tsx); markdown images stay links.
+  "img-src 'self' data: https:",
   "font-src 'self'",
   // https: because DAPI nodes, bridges and feeds are user-configurable; localhost for a local bridge.
   "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",

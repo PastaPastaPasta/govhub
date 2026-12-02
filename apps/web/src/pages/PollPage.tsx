@@ -5,6 +5,7 @@ import type { Profile } from '@govhub/forum';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useForum } from '../app/forum.tsx';
+import { mergeMyProfile } from '../lib/social.ts';
 import { useContestVotes } from '../contests/ContestVotes.tsx';
 import { contenderClass } from '../contests/ui.tsx';
 import { useClockMs } from '../contests/useContests.ts';
@@ -134,7 +135,7 @@ function useAsker(id: string): { dpns?: string | undefined; profile?: Profile | 
       live = false;
     };
   }, [forum, id]);
-  return { dpns: names.get(id), profile: myProfile && myProfile.ownerId === id ? myProfile : profile };
+  return { dpns: names.get(id), profile: mergeMyProfile(profile, myProfile, id) };
 }
 
 function PollBody({ poll, src }: { poll: Poll; src: DecisionSource }) {

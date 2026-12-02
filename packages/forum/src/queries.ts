@@ -8,10 +8,33 @@ import { assertQuery, type ContractSchemas, type DocQuery } from '@govhub/contra
 import { hexToB64, idToB64 } from './encoding.ts';
 import type { ContractKey } from './types.ts';
 
+const DASHPAY_SCHEMA: ContractSchemas = {
+  profile: {
+    documentsMutable: true,
+    canBeDeleted: true,
+    indices: [
+      { name: 'ownerId', unique: true, properties: [{ $ownerId: 'asc' }] },
+      { name: 'ownerIdAndUpdatedAt', properties: [{ $ownerId: 'asc' }, { $updatedAt: 'asc' }] },
+    ],
+    properties: {
+      avatarUrl: { type: 'string', format: 'uri', minLength: 1, maxLength: 2048 },
+      avatarHash: { type: 'array', byteArray: true, minItems: 32, maxItems: 32 },
+      avatarFingerprint: { type: 'array', byteArray: true, minItems: 8, maxItems: 8 },
+      publicMessage: { type: 'string', minLength: 1, maxLength: 140 },
+      displayName: { type: 'string', minLength: 1, maxLength: 25 },
+      corePaymentAddress: { type: 'array', byteArray: true, minItems: 21, maxItems: 21 },
+      platformPaymentAddress: { type: 'array', byteArray: true, minItems: 21, maxItems: 21 },
+      shieldedAddress: { type: 'array', byteArray: true, minItems: 43, maxItems: 43 },
+    },
+    required: ['$createdAt', '$updatedAt'],
+  } as unknown as ContractSchemas[string],
+};
+
 export const SCHEMAS: Record<ContractKey, ContractSchemas> = {
   forum: forumJson as unknown as ContractSchemas,
   mod: modJson as unknown as ContractSchemas,
   gov: govJson as unknown as ContractSchemas,
+  dashpay: DASHPAY_SCHEMA,
 };
 
 /** Drive's page size (rule 5): the default and the maximum `limit`, and the largest `in` list. */
@@ -36,10 +59,17 @@ const batchOf = (xs: readonly string[]): string[] => {
 };
 
 // ---- profile ----------------------------------------------------------------------------------
-/** F1: one identity's profile. */
+/** DashPay profile of one identity (primary). */
+export const dashpayProfileOf = (ownerId: string): ContractQuery => checked('dashpay', { documentTypeName: 'profile', where: [['$ownerId', '==', ownerId]] });
+
+/** DashPay profiles of up to 100 identities (primary). */
+export const dashpayProfilesOf = (ownerIds: readonly string[]): ContractQuery =>
+  checked('dashpay', { documentTypeName: 'profile', where: [['$ownerId', 'in', batchOf(ownerIds)]], orderBy: [['$ownerId', 'asc']], limit: PAGE });
+
+/** F1: one identity's legacy forum profile. */
 export const profileOf = (ownerId: string): ContractQuery => checked('forum', { documentTypeName: 'profile', where: [['$ownerId', '==', ownerId]] });
 
-/** F1b: profiles of up to 100 identities. */
+/** F1b: legacy forum profiles of up to 100 identities. */
 export const profilesOf = (ownerIds: readonly string[]): ContractQuery =>
   checked('forum', { documentTypeName: 'profile', where: [['$ownerId', 'in', batchOf(ownerIds)]], orderBy: [['$ownerId', 'asc']], limit: PAGE });
 

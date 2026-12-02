@@ -1,7 +1,22 @@
 // Write operations as plain data. A signer (apps/web `Session.signAndBroadcastDocument`) turns a DocumentOp into a
 // signed state transition; nothing here touches the network or keys. Builders validate what consensus would
 // reject (and what consensus would accept but the UI must not: comment bodies over 5,000 UTF-8 bytes).
-import { BLOCK_KIND, CLAIM_METHOD, COMMENT_FMT, COMMENT_MAX_BYTES, REACTION_KIND, type ContractKey, type ForumContracts, type ProposalPost, type Reaction } from './types.ts';
+import {
+  BLOCK_KIND,
+  CLAIM_METHOD,
+  COMMENT_FMT,
+  COMMENT_MAX_BYTES,
+  DASHPAY_AVATAR_URL_MAX,
+  DASHPAY_CONTRACT_ID,
+  DASHPAY_DISPLAY_NAME_MAX,
+  DASHPAY_PUBLIC_MESSAGE_MAX,
+  REACTION_KIND,
+  type ContractKey,
+  type DashPayProfileExtras,
+  type ForumContracts,
+  type ProposalPost,
+  type Reaction,
+} from './types.ts';
 import { hexToBytes, idToBytes, isHash64, isIdentifier } from './encoding.ts';
 import { packLists } from './convert.ts';
 import { SCHEMAS } from './queries.ts';
@@ -40,16 +55,17 @@ export function forumOps(contracts: ForumContracts, now: () => number = Date.now
     if (req.includes('$updatedAt')) out.$updatedAt = t;
     return out;
   };
-  const create = (contract: ContractKey, type: string, data: DocData): DocumentOp => ({ action: 'create', contractId: contracts[contract], type, data: { ...stamps(contract, type, true), ...data } });
+  const contractOf = (c: ContractKey): string => (c === 'dashpay' ? (contracts.dashpay ?? DASHPAY_CONTRACT_ID) : contracts[c]);
+  const create = (contract: ContractKey, type: string, data: DocData): DocumentOp => ({ action: 'create', contractId: contractOf(contract), type, data: { ...stamps(contract, type, true), ...data } });
   const replace = (contract: ContractKey, type: string, id: string, revision: number, data: DocData): DocumentOp => ({
     action: 'replace',
-    contractId: contracts[contract],
+    contractId: contractOf(contract),
     type,
     id,
     revision,
     data: { ...stamps(contract, type, false), ...data },
   });
-  const del = (contract: ContractKey, type: string, id: string): DocumentOp => ({ action: 'delete', contractId: contracts[contract], type, id });
+  const del = (contract: ContractKey, type: string, id: string): DocumentOp => ({ action: 'delete', contractId: contractOf(contract), type, id });
   const hash = (h: string): Uint8Array => {
     if (!isHash64(h)) throw new Error('govHash must be 64 lowercase hex characters');
     return hexToBytes(h);
@@ -74,20 +90,46 @@ export function forumOps(contracts: ForumContracts, now: () => number = Date.now
     },
     clearReaction: (id: string) => del('forum', 'reaction', id),
 
-    profile(fields: { displayName: string; about?: string; avatarUrl?: string }, existing?: { id: string; revision: number }): DocumentOp {
-      const displayName = fields.displayName.trim();
-      if (displayName.length < 1 || displayName.length > 64) throw new Error('display name must be 1..64 characters');
-      const problem = nameProblem(displayName);
-      if (problem) throw new Error(problem);
-      const data: DocData = { displayName };
-      const about = fields.about?.trim();
-      const avatarUrl = fields.avatarUrl?.trim();
-      if (about) data.about = about.slice(0, 500);
-      if (avatarUrl) {
-        if (avatarUrl.length > 512) throw new Error('profile picture must be at most 512 characters');
-        data.avatarUrl = avatarUrl;
+    /** Creates or replaces the identity's DashPay `profile` document (Bwr4WHCPz5rFVAD87RqTs3izo4zpzwsEdKPWUT1NS1C7). */
+    profile(
+      fields: {
+        displayName?: string;
+        about?: string;
+        avatarUrl?: string;
+        avatarHash?: Uint8Array;
+        avatarFingerprint?: Uint8Array;
+        extra?: DashPayProfileExtras;
+      },
+      existing?: { id: string; revision: number },
+    ): DocumentOp {
+      const data: DocData = {};
+      const displayName = fields.displayName?.trim();
+      if (displayName !== undefined && displayName.length > 0) {
+        if (displayName.length > DASHPAY_DISPLAY_NAME_MAX) throw new Error(`display name must be at most ${DASHPAY_DISPLAY_NAME_MAX} characters`);
+        const problem = nameProblem(displayName);
+        if (problem) throw new Error(problem);
+        data.displayName = displayName;
       }
-      return existing ? replace('forum', 'profile', existing.id, existing.revision, data) : create('forum', 'profile', data);
+      const about = fields.about?.trim();
+      if (about) data.publicMessage = about.slice(0, DASHPAY_PUBLIC_MESSAGE_MAX);
+      const avatarUrl = fields.avatarUrl?.trim();
+      if (avatarUrl) {
+        if (avatarUrl.length > DASHPAY_AVATAR_URL_MAX) throw new Error(`profile picture URL must be at most ${DASHPAY_AVATAR_URL_MAX} characters`);
+        if (!(fields.avatarHash instanceof Uint8Array) || fields.avatarHash.length !== 32) {
+          throw new Error('DashPay profile picture requires a 32-byte avatarHash');
+        }
+        if (!(fields.avatarFingerprint instanceof Uint8Array) || fields.avatarFingerprint.length !== 8) {
+          throw new Error('DashPay profile picture requires an 8-byte avatarFingerprint');
+        }
+        data.avatarUrl = avatarUrl;
+        data.avatarHash = fields.avatarHash;
+        data.avatarFingerprint = fields.avatarFingerprint;
+      }
+      if (fields.extra?.corePaymentAddress) data.corePaymentAddress = fields.extra.corePaymentAddress;
+      if (fields.extra?.platformPaymentAddress) data.platformPaymentAddress = fields.extra.platformPaymentAddress;
+      if (fields.extra?.shieldedAddress) data.shieldedAddress = fields.extra.shieldedAddress;
+      if (Object.keys(data).length === 0) throw new Error('profile needs at least a display name or picture');
+      return existing ? replace('dashpay', 'profile', existing.id, existing.revision, data) : create('dashpay', 'profile', data);
     },
 
     claim(govHash: string, method: typeof CLAIM_METHOD.paymentAddress | typeof CLAIM_METHOD.collateralInput, sig: Uint8Array): DocumentOp {
