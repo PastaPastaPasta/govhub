@@ -18,19 +18,19 @@ vi.mock('@govhub/auth', async (orig) => ({
 }));
 vi.mock('../voting/stash.ts', () => ({ stashPasskeyUnlock: vi.fn() }));
 vi.mock('@govhub/auth/webauthn', () => ({
-  createPasskey: vi.fn(), getPasskeyPrf: vi.fn(), forgetPasskey: vi.fn(async () => {}), PasskeyError: class extends Error {}, prfSupport: async () => 'yes', PRF_UNAVAILABLE_MESSAGE: '', userHandleFor: vi.fn(),
+  createPasskey: vi.fn(), getPasskeyPrf: vi.fn(), forgetPasskey: vi.fn(async () => {}), updatePasskeyUser: vi.fn(async () => {}), PasskeyError: class extends Error {}, prfSupport: async () => 'yes', PRF_UNAVAILABLE_MESSAGE: '', userHandleFor: vi.fn(() => new Uint8Array(64)),
 }));
-vi.mock('./context.tsx', () => {
-  const auth = { session: { identityId: ID, wallet: null }, forumContractId: ID, platform: async () => ({}), refreshBalance: () => {} };
-  return { useAuth: () => auth };
-});
+const authState = { session: { identityId: ID, wallet: null }, forumContractId: ID, passkeyUser: null as { name: string; displayName: string } | null, platform: async () => ({}), refreshBalance: () => {} };
+vi.mock('./context.tsx', () => ({ useAuth: () => authState }));
 const { Passkeys } = await import('./Passkeys.tsx');
-const { createPasskey, getPasskeyPrf } = await import('@govhub/auth/webauthn');
+const { createPasskey, getPasskeyPrf, updatePasskeyUser } = await import('@govhub/auth/webauthn');
 const { storeInVault } = await import('@govhub/auth');
 const { stashPasskeyUnlock } = await import('../voting/stash.ts');
 
 beforeEach(() => {
+  vi.clearAllMocks();
   removed.length = 0;
+  authState.passkeyUser = null;
   localStorage.clear();
 });
 
@@ -73,6 +73,38 @@ describe('add a passkey', () => {
     expect(stashed).toEqual(prf);
     expect(localPasskeys.list(localStorage, ID)).toContain(toBase64(cred(7)));
     expect(r.el.querySelector('[data-testid="passkey-saved"]')).not.toBeNull();
+    await r.unmount();
+  });
+
+  it('uses the resolved username / profile name when creating a passkey instead of the identity id', async () => {
+    authState.passkeyUser = { name: 'alice.dash', displayName: 'Alice' };
+    const prf = new Uint8Array(32).fill(5);
+    vi.mocked(createPasskey).mockResolvedValue({ credentialId: cred(8), prfOutput: prf.slice(), prfEnabled: true });
+    vi.mocked(getPasskeyPrf).mockResolvedValue({ credentialId: cred(8), userHandle: null, prfOutput: prf.slice() });
+    const r = await render(<Passkeys />);
+    await flush();
+    await click(button(r.el, /^Add a passkey$/));
+    await flush();
+    expect(vi.mocked(createPasskey).mock.calls[0]![0]).toMatchObject({ userName: 'alice.dash', displayName: 'Alice' });
+    await click(button(r.el, /Confirm with the passkey/));
+    await flush();
+    expect(updatePasskeyUser).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('updates the passkey name after confirmation if the username resolved while creating it', async () => {
+    const prf = new Uint8Array(32).fill(6);
+    vi.mocked(createPasskey).mockResolvedValue({ credentialId: cred(9), prfOutput: prf.slice(), prfEnabled: true });
+    vi.mocked(getPasskeyPrf).mockResolvedValue({ credentialId: cred(9), userHandle: null, prfOutput: prf.slice() });
+    const r = await render(<Passkeys />);
+    await flush();
+    await click(button(r.el, /^Add a passkey$/));
+    await flush();
+    expect(vi.mocked(createPasskey).mock.calls[0]![0].userName).toBe(`govhub ${ID.slice(0, 10)}…`);
+    authState.passkeyUser = { name: 'Pasta', displayName: 'Pasta' };
+    await click(button(r.el, /Confirm with the passkey/));
+    await flush();
+    expect(updatePasskeyUser).toHaveBeenCalledWith(expect.objectContaining({ name: 'Pasta', displayName: 'Pasta' }));
     await r.unmount();
   });
 });

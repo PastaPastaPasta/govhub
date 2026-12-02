@@ -35,10 +35,8 @@ const keyring = {
   addPasskeyUnlockerFrom: vi.fn(async (_prf: Uint8Array) => {}),
 };
 vi.mock('../../voting/KeyringContext.tsx', () => ({ useKeyring: () => keyring }));
-vi.mock('../../auth/context.tsx', () => {
-  const auth = { session: { identityId: ID, wallet: null }, forumContractId: ID, platform: async () => ({}), refreshBalance: () => {} };
-  return { useAuth: () => auth };
-});
+const auth = { session: { identityId: ID, wallet: null }, forumContractId: ID, passkeyUser: null as { name: string; displayName: string } | null, platform: async () => ({}), refreshBalance: () => {} };
+vi.mock('../../auth/context.tsx', () => ({ useAuth: () => auth }));
 const { storeInVault, waitForEntry } = await import('@govhub/auth');
 const { AddPasskey } = await import('./AddPasskey.tsx');
 
@@ -60,6 +58,7 @@ beforeEach(() => {
   localStorage.clear();
   keyring.busy = null;
   keyring.needsConfirm = false;
+  auth.passkeyUser = null;
   caps = { 'extension:prf': true };
   Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create, get } });
   Object.assign(globalThis, { PublicKeyCredential: { getClientCapabilities: async () => caps, signalUnknownCredential } });
@@ -223,6 +222,18 @@ describe('keyring: add a passkey', () => {
     keyring.needsConfirm = true;
     const r = await mount();
     expect(button(r.el, /^Add a passkey$/).disabled).toBe(true);
+    await r.unmount();
+  });
+
+  it('creates the passkey with the user username and profile displayName when available', async () => {
+    auth.passkeyUser = { name: 'pasta.dash', displayName: 'Pasta' };
+    create.mockResolvedValue(cred(NEW, bytes(3, 32)));
+    const r = await mount();
+    await click(button(r.el, /^Add a passkey$/));
+    await flush();
+    const user = create.mock.calls[0]![0].publicKey.user;
+    expect(user.name).toBe('pasta.dash');
+    expect(user.displayName).toBe('Pasta');
     await r.unmount();
   });
 });
