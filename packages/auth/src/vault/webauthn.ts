@@ -59,7 +59,7 @@ export interface CreatedPasskey {
   prfEnabled: boolean;
 }
 
-export async function createPasskey(o: { rpId: string; rpName: string; userHandle: Uint8Array; userName: string; prfInput: Uint8Array; exclude?: Uint8Array[]; signal?: AbortSignal }): Promise<CreatedPasskey> {
+export async function createPasskey(o: { rpId: string; rpName: string; userHandle: Uint8Array; userName: string; displayName?: string; prfInput: Uint8Array; exclude?: Uint8Array[]; signal?: AbortSignal }): Promise<CreatedPasskey> {
   if (!globalThis.navigator?.credentials?.create) throw new PasskeyError('Passkeys are not available in this browser.', 'unsupported');
   let cred: PublicKeyCredential | null;
   try {
@@ -67,7 +67,7 @@ export async function createPasskey(o: { rpId: string; rpName: string; userHandl
       publicKey: {
         challenge: buf(randomBytes(32)),
         rp: { id: o.rpId, name: o.rpName },
-        user: { id: buf(o.userHandle), name: o.userName, displayName: o.userName },
+        user: { id: buf(o.userHandle), name: o.userName, displayName: o.displayName ?? o.userName },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },
           { type: 'public-key', alg: -257 },
@@ -117,14 +117,38 @@ export async function getPasskeyPrf(o: { rpId: string; prfInput: Uint8Array; all
   return { credentialId: new Uint8Array(cred.rawId), userHandle: bytesOf(resp.userHandle), prfOutput: prf };
 }
 
+const toBase64Url = (b: Uint8Array): string => {
+  let s = '';
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
 /** Tells the provider a passkey is useless (made but never stored in a vault entry), where the browser supports it. */
 export async function forgetPasskey(rpId: string, credentialId: Uint8Array): Promise<void> {
   const PKC = (globalThis as { PublicKeyCredential?: { signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void> } }).PublicKeyCredential;
   if (!PKC?.signalUnknownCredential) return;
-  let s = '';
-  for (const x of credentialId) s += String.fromCharCode(x);
   try {
-    await PKC.signalUnknownCredential({ rpId, credentialId: btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') });
+    await PKC.signalUnknownCredential({ rpId, credentialId: toBase64Url(credentialId) });
+  } catch {
+    /* best effort */
+  }
+}
+
+/** Tells the provider the user's current username and display name (WebAuthn Signal API), where the browser supports it. */
+export async function updatePasskeyUser(o: { rpId: string; userHandle: Uint8Array; name: string; displayName?: string }): Promise<void> {
+  const name = o.name.trim();
+  if (!name) return;
+  const displayName = o.displayName?.trim() || name;
+  const PKC = (
+    globalThis as {
+      PublicKeyCredential?: {
+        signalCurrentUserDetails?: (o: { rpId: string; userId: string; name: string; displayName: string }) => Promise<void>;
+      };
+    }
+  ).PublicKeyCredential;
+  if (!PKC?.signalCurrentUserDetails) return;
+  try {
+    await PKC.signalCurrentUserDetails({ rpId: o.rpId, userId: toBase64Url(o.userHandle), name, displayName });
   } catch {
     /* best effort */
   }

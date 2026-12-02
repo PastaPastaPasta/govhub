@@ -5,13 +5,15 @@
 // (session/tabShare.ts), and so is the masternode keyring's lock; keeping it across browser restarts is opt-in and goes through the
 // passkey vault, never plain storage.
 import { storageFundingStore, type FundingStore, type Network, type PlatformPort, type Session } from '@govhub/auth';
+import { updatePasskeyUser, userHandleFor } from '@govhub/auth/webauthn';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../app/context.tsx';
 import { appConnectEnabled, appConnectOverride } from '../config/registry.ts';
 import { useForum } from '../app/forum.tsx';
 import { appSessionFromAuth, type AppAuthSession } from '../session/authSession.ts';
 import { createTabShare, type TabShare } from '../session/tabShare.ts';
-import { getAuthDapi, getPlatformPort } from './runtime.ts';
+import { resolvePasskeyUser, type PasskeyUser } from './passkeyUser.ts';
+import { getAuthDapi, getPlatformPort, rpId } from './runtime.ts';
 
 export type SheetView = 'choose' | 'create' | 'phrase' | 'key' | 'passkey' | 'wallet' | 'topup' | 'passkeys';
 
@@ -43,6 +45,8 @@ interface AuthCtx {
   balance: bigint | null;
   network: Network;
   forumContractId: string;
+  /** Resolved username / profile display name for passkey creation and Signal API updates; null when neither is known yet. */
+  passkeyUser?: PasskeyUser | null;
   /** Sign-in with a Dash wallet (App Connect) is offered: the profile's flag or the `?appconnect=1` opt-in (config/registry.ts). */
   appConnect: boolean;
   /** Signs in this tab and the other open tabs of this profile. */
@@ -209,12 +213,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => removeEventListener(OPEN_SIGNIN_EVENT, open);
   }, []);
 
+  // Keep passkey labels in sync with the signed-in user's DPNS username and profile name (WebAuthn Signal API).
+  // Only live Platform data is used: fixture mode sample names must never overwrite a real passkey.
+  const liveId = mode === 'live' && !forum.forum?.store ? (session?.identityId ?? null) : null;
+  const [dpnsState, setDpnsState] = useState<{ identityId: string; ready: boolean; name: string | null }>({ identityId: '', ready: false, name: null });
+  useEffect(() => {
+    if (!liveId || typeof forum.forum?.names !== 'function') {
+      setDpnsState({ identityId: liveId ?? '', ready: !!liveId, name: null });
+      return;
+    }
+    let live = true;
+    setDpnsState({ identityId: liveId, ready: false, name: null });
+    forum.forum.names([liveId]).then(
+      (m) => live && setDpnsState({ identityId: liveId, ready: true, name: m.get(liveId) ?? null }),
+      () => live && setDpnsState({ identityId: liveId, ready: true, name: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [liveId, forum.forum]);
+
+  const myProfile = forum.myProfile && forum.myProfile.ownerId === liveId ? forum.myProfile : null;
+  const dpns = dpnsState.identityId === liveId ? dpnsState.name : null;
+  const dpnsReady = dpnsState.identityId === liveId && dpnsState.ready;
+  const passkeyUser = useMemo(() => (liveId ? resolvePasskeyUser(dpns, myProfile) : null), [liveId, dpns, myProfile]);
+
+  const lastSignaled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!liveId) {
+      lastSignaled.current = null;
+      return;
+    }
+    if (!dpnsReady || !passkeyUser) return;
+    const contractId = registry.forum.contractId;
+    const key = `${contractId}:${liveId}:${passkeyUser.name}\0${passkeyUser.displayName}`;
+    if (lastSignaled.current === key) return;
+    let userHandle: Uint8Array;
+    try {
+      userHandle = userHandleFor(liveId, contractId);
+    } catch {
+      return;
+    }
+    lastSignaled.current = key;
+    void updatePasskeyUser({ rpId: rpId(), userHandle, name: passkeyUser.name, displayName: passkeyUser.displayName });
+  }, [liveId, dpnsReady, passkeyUser, registry.forum.contractId]);
+
   const value = useMemo<AuthCtx>(
     () => ({
-      session, restoring: restoring && !session, balance: session ? forum.balance : null, network: registry.platformNetwork, forumContractId: registry.forum.contractId, appConnect, signIn, signOut, walletEnded, reconnectWallet, dismissWalletEnded, keyringLock,
+      session, restoring: restoring && !session, balance: session ? forum.balance : null, network: registry.platformNetwork, forumContractId: registry.forum.contractId, passkeyUser, appConnect, signIn, signOut, walletEnded, reconnectWallet, dismissWalletEnded, keyringLock,
       refreshBalance: forum.refreshBalance, platform, dapi, store, sheet, openSheet: setSheet, closeSheet: () => setSheet(null),
     }),
-    [session, restoring, forum.balance, forum.refreshBalance, registry.platformNetwork, registry.forum.contractId, appConnect, signIn, signOut, walletEnded, reconnectWallet, dismissWalletEnded, keyringLock, platform, dapi, store, sheet],
+    [session, restoring, forum.balance, forum.refreshBalance, registry.platformNetwork, registry.forum.contractId, passkeyUser, appConnect, signIn, signOut, walletEnded, reconnectWallet, dismissWalletEnded, keyringLock, platform, dapi, store, sheet],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

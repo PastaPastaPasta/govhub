@@ -3,9 +3,10 @@
 // so a second ceremony restricted to the new credential gives the PRF output its entry is sealed to (it must equal the create-time one).
 import { identifierBytes, listPasskeys, localPasskeys, prfInput, storeInVault, toBase64, waitForEntry, wipe, type VaultEntryDoc } from '@govhub/auth';
 import { bytesEqual } from '@govhub/verify';
-import { createPasskey, forgetPasskey, getPasskeyPrf, PasskeyError, prfSupport, PRF_UNAVAILABLE_MESSAGE, userHandleFor } from '@govhub/auth/webauthn';
+import { createPasskey, forgetPasskey, getPasskeyPrf, PasskeyError, prfSupport, PRF_UNAVAILABLE_MESSAGE, updatePasskeyUser, userHandleFor } from '@govhub/auth/webauthn';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from './context.tsx';
+import { passkeyUserForCreate, type PasskeyUser } from './passkeyUser.ts';
 import { errorText, rpId } from './runtime.ts';
 
 export const isCancelled = (e: unknown): boolean => e instanceof PasskeyError && e.code === 'cancelled';
@@ -25,12 +26,14 @@ export type PasskeyCreateStep = 'idle' | 'confirm' | 'saving' | 'done';
  * keeps nothing but what it derives). If it throws, the passkey stays a working sign-in and the error says so.
  */
 export function usePasskeyCreate({ onSaved }: { onSaved?(prfOutput: Uint8Array, identityId: string): void | Promise<void> } = {}) {
-  const { session, forumContractId, platform, refreshBalance } = useAuth();
+  const { session, forumContractId, platform, refreshBalance, passkeyUser } = useAuth();
   const support = usePrfSupport();
   const [step, setStep] = useState<PasskeyCreateStep>('idle');
-  const [created, setCreated] = useState<{ credentialId: Uint8Array; prf: Uint8Array | null } | null>(null);
+  const [created, setCreated] = useState<{ credentialId: Uint8Array; prf: Uint8Array | null; user: PasskeyUser } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [entries, setEntries] = useState<VaultEntryDoc[] | null>(null);
+  const passkeyUserRef = useRef<PasskeyUser | null | undefined>(passkeyUser);
+  passkeyUserRef.current = passkeyUser;
   // the latest callback, not the one from the render of the click: the save below can take a while
   const saved = useRef(onSaved);
   useEffect(() => {
@@ -57,12 +60,13 @@ export function usePasskeyCreate({ onSaved }: { onSaved?(prfOutput: Uint8Array, 
     if (!session || inflight.current) return;
     inflight.current = true;
     setError(null);
+    const user = passkeyUserRef.current ?? passkeyUserForCreate(session.identityId);
     try {
       const c = await createPasskey({
-        rpId: rpId(), rpName: 'govhub', userHandle: userHandleFor(session.identityId, forumContractId), userName: `govhub ${session.identityId.slice(0, 10)}…`,
+        rpId: rpId(), rpName: 'govhub', userHandle: userHandleFor(session.identityId, forumContractId), userName: user.name, displayName: user.displayName,
         prfInput: pi, exclude: entries?.map((e) => e.credentialId),
       });
-      setCreated({ credentialId: c.credentialId, prf: c.prfOutput });
+      setCreated({ credentialId: c.credentialId, prf: c.prfOutput, user });
       setStep('confirm');
     } catch (e) {
       if (!isCancelled(e)) setError(errorText(e));
@@ -87,6 +91,10 @@ export function usePasskeyCreate({ onSaved }: { onSaved?(prfOutput: Uint8Array, 
       const recipient = await storeInVault(c, session, a);
       await waitForEntry(c, session.identityId, created.credentialId, recipient);
       localPasskeys.add(localStorage, session.identityId, toBase64(created.credentialId));
+      const latest = passkeyUserRef.current;
+      if (latest && (latest.name !== created.user.name || latest.displayName !== created.user.displayName)) {
+        void updatePasskeyUser({ rpId: rpId(), userHandle: userHandleFor(session.identityId, forumContractId), name: latest.name, displayName: latest.displayName });
+      }
       refreshBalance();
       reload();
       setCreated(null);

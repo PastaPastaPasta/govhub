@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { bytesToHex, concatBytes, identifierBytes, randomBytes, toBase58 } from '../src/bytes.ts';
 import { KeyPurpose, KeyType, SecurityLevel } from '../src/keys.ts';
 import { SeedWallet } from '../src/seed.ts';
@@ -8,7 +8,7 @@ import {
   type VaultBundle,
 } from '../src/vault/bundle.ts';
 import { localPasskeys, openVault, storeInVault } from '../src/vault/service.ts';
-import { parseUserHandle, userHandleFor } from '../src/vault/webauthn.ts';
+import { createPasskey, parseUserHandle, updatePasskeyUser, userHandleFor } from '../src/vault/webauthn.ts';
 import { FakePlatform } from './fake-platform.ts';
 
 const PHRASE = 'legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title';
@@ -201,5 +201,68 @@ describe('D-073: localPasskeys', () => {
     expect(m.has(localPasskeys.key('id1'))).toBe(false);
     localPasskeys.remove(storage, 'id1', 'unknown');
     expect(m.has(localPasskeys.key('id1'))).toBe(false);
+  });
+});
+
+describe('webauthn passkey user metadata', () => {
+  it('createPasskey forwards distinct userName and displayName (defaulting displayName to userName)', async () => {
+    const create = vi.fn(async () => ({ rawId: cred.slice().buffer, getClientExtensionResults: () => ({ prf: { enabled: true } }) }));
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { credentials: { create } } });
+    try {
+      const handle = userHandleFor(ownerId, contractId);
+      await createPasskey({ rpId: 'govhub.org', rpName: 'govhub', userHandle: handle, userName: 'alice.dash', displayName: 'Alice', prfInput: prf });
+      await createPasskey({ rpId: 'govhub.org', rpName: 'govhub', userHandle: handle, userName: 'alice.dash', prfInput: prf });
+      expect((create.mock.calls[0] as unknown as [{ publicKey: { user: { name: string; displayName: string } } }])[0].publicKey.user).toMatchObject({
+        name: 'alice.dash',
+        displayName: 'Alice',
+      });
+      expect((create.mock.calls[1] as unknown as [{ publicKey: { user: { name: string; displayName: string } } }])[0].publicKey.user).toMatchObject({
+        name: 'alice.dash',
+        displayName: 'alice.dash',
+      });
+    } finally {
+      if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  });
+
+  it('updatePasskeyUser signals base64url userHandle and updated name/displayName, and fails silently when unsupported', async () => {
+    const signalCurrentUserDetails = vi.fn(async () => {});
+    const origPkc = Object.getOwnPropertyDescriptor(globalThis, 'PublicKeyCredential');
+    Object.defineProperty(globalThis, 'PublicKeyCredential', { configurable: true, value: { signalCurrentUserDetails } });
+    try {
+      // bytes containing 0xfb, 0xff so base64 produces '+' and '/' and padding '=' that must become base64url without padding
+      const handle = new Uint8Array([0xfb, 0xff, 0xfe, 0x01, 0x02]);
+      await updatePasskeyUser({ rpId: 'govhub.org', userHandle: handle, name: 'alice.dash', displayName: 'Alice' });
+      expect(signalCurrentUserDetails).toHaveBeenCalledWith({
+        rpId: 'govhub.org',
+        userId: '-__-AQI',
+        name: 'alice.dash',
+        displayName: 'Alice',
+      });
+
+      signalCurrentUserDetails.mockClear();
+      await updatePasskeyUser({ rpId: 'govhub.org', userHandle: handle, name: '  Alice  ' });
+      expect(signalCurrentUserDetails).toHaveBeenCalledWith({
+        rpId: 'govhub.org',
+        userId: '-__-AQI',
+        name: 'Alice',
+        displayName: 'Alice',
+      });
+
+      signalCurrentUserDetails.mockClear();
+      await updatePasskeyUser({ rpId: 'govhub.org', userHandle: handle, name: '   ' });
+      expect(signalCurrentUserDetails).not.toHaveBeenCalled();
+
+      signalCurrentUserDetails.mockRejectedValueOnce(new Error('denied'));
+      await expect(updatePasskeyUser({ rpId: 'govhub.org', userHandle: handle, name: 'alice.dash' })).resolves.toBeUndefined();
+
+      Object.defineProperty(globalThis, 'PublicKeyCredential', { configurable: true, value: {} });
+      await expect(updatePasskeyUser({ rpId: 'govhub.org', userHandle: handle, name: 'alice.dash' })).resolves.toBeUndefined();
+    } finally {
+      if (origPkc) Object.defineProperty(globalThis, 'PublicKeyCredential', origPkc);
+      else delete (globalThis as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+    }
   });
 });
