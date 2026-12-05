@@ -164,7 +164,7 @@ export function BudgetHeader() {
         <summary>How funding works</summary>
         <p className="strip-legend small muted">
           <span className="legend-item">
-            <span className="key key-seg" /> each blue segment is a proposal in the next budget
+            <span className="key key-seg" /> each green segment is a proposal in the next budget
           </span>
           <span className="legend-item">
             <span className="key key-free" /> still available
