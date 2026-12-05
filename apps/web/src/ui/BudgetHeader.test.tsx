@@ -57,7 +57,7 @@ describe('BudgetHeader', () => {
     const how = el.querySelector('.budget-how')!;
     expect(how.textContent).toContain('reach 10% of all masternode votes: 333 net yes votes this time');
     expect(how.textContent).not.toMatch(/feed|weight|evonodes count/i);
-    expect(how.textContent).toContain('an estimate (a proposal page counts its own from the masternode list');
+    expect(how.textContent).toContain('That is an estimate: a proposal page counts its own from the masternode list, and its figure can differ a little.');
     const tip = [...how.querySelectorAll('[title]')].find((t) => t.textContent?.includes('10% of all masternode votes'))!;
     expect(tip.getAttribute('title')).toContain('333 of 3,330 masternode votes, estimated from the governance data service');
     expect(tip.getAttribute('title')).toContain("An evonode's vote counts 4 times");
