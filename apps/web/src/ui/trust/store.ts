@@ -2,7 +2,8 @@
 //   - the last full result per proposal, for the list cards (IndexedDB + memory). A cached "verified" is only shown while the card
 //     shows the very tally (same block) it was computed for: votes move on, the content does not.
 //   - the funding order (a recount of every active proposal), shared by every proposal page of one data source for 10 minutes.
-//   - each proposal's vote recount, per data source and exact tallies, for 10 minutes (memory, and this tab's sessionStorage).
+//   - each proposal's vote recount, per data source and exact tallies, for 10 minutes (memory only: a stored copy would be
+//     trusted as proof, and storage can be written by other pages on the same origin).
 // Both are retried on their own, later, when the Dash network's nodes asked this browser to slow down.
 import { useEffect, useSyncExternalStore } from 'react';
 import { cacheGet, cachePut } from '../../data/cache.ts';
@@ -153,72 +154,14 @@ export function sharedRanking(source: DataSource, proposals: readonly Proposal[]
 export type VotesRequest = Omit<Extract<WorkerRequest, { kind: 'votes' }>, 'id'>;
 
 const recounts = new Map<string, SharedRun<VotesDone>>();
-const SESSION_PREFIX = 'govhub:recount:';
-const MAX_SESSION_BYTES = 64_000;
-
 /** Everything a recount's answer depends on: this build, the data source, the bridge and DAPI settings, the proposal, and every tally compared (in full). */
 export const recountKey = (scope: string, r: VotesRequest): string =>
   JSON.stringify([VERIFIER_BUILD, scope, r.bridge, r.dapi, r.network, r.govHash, r.crossCheckSml, r.targets]);
-
-const fnv = (s: string): string => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
-  return `${h.toString(36)}${s.length.toString(36)}`;
-};
-
-function session(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-function sessionLoad(key: string): { at: number; value: VotesDone } | null {
-  try {
-    const raw = session()?.getItem(SESSION_PREFIX + fnv(key));
-    const e = raw ? (JSON.parse(raw) as { key?: unknown; at?: unknown; value?: VotesDone }) : null;
-    if (!e || e.key !== key || typeof e.at !== 'number' || Date.now() - e.at >= SHARED_TTL_MS || e.value?.kind !== 'votes' || !Array.isArray(e.value.runs)) return null;
-    return { at: e.at, value: e.value };
-  } catch {
-    return null;
-  }
-}
-
-function sessionSave(key: string, value: VotesDone): void {
-  try {
-    const s = session();
-    if (!s) return;
-    for (let i = s.length - 1; i >= 0; i--) {
-      const k = s.key(i);
-      if (!k?.startsWith(SESSION_PREFIX)) continue;
-      let at: unknown;
-      try {
-        at = (JSON.parse(s.getItem(k) ?? '{}') as { at?: unknown }).at;
-      } catch {
-        at = null;
-      }
-      if (typeof at !== 'number' || Date.now() - at >= SHARED_TTL_MS) s.removeItem(k);
-    }
-    const raw = JSON.stringify({ key, at: Date.now(), value });
-    if (raw.length <= MAX_SESSION_BYTES) s.setItem(SESSION_PREFIX + fnv(key), raw);
-  } catch {
-    // storage full or unavailable: the in-memory copy still serves this page
-  }
-}
 
 /**
  * The vote recount of one proposal against these exact tallies, once per 10 minutes for the same data source and settings (again with
  * `force`): going back to a proposal shows the recount this browser already made instead of fetching every signature's proof again.
  */
 export function sharedRecount(scope: string, req: VotesRequest, o: SharedOptions = {}): Promise<VotesDone> {
-  const key = recountKey(scope, req);
-  const hit = recounts.get(key);
-  const stored = o.force || (hit && Date.now() - hit.at < SHARED_TTL_MS) ? null : sessionLoad(key);
-  if (stored) recounts.set(key, { at: stored.at, promise: Promise.resolve(stored.value), progress: new Set(), watchers: 0 });
-  return sharedRun(recounts, key, 'The vote count', (say) =>
-    runVerification(req, say).then((r) => {
-      sessionSave(key, r);
-      return r;
-    }), o);
+  return sharedRun(recounts, recountKey(scope, req), 'The vote count', (say) => runVerification(req, say), o);
 }

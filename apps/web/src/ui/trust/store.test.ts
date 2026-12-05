@@ -40,7 +40,7 @@ describe('the shared vote recount', () => {
     expect(recountKey('other', req())).not.toBe(recountKey('s', req()));
   });
 
-  it('runs once for the same proposal and tallies, reuses it (also from this tab\'s storage), and again on "Re-check"', async () => {
+  it('runs once for the same proposal and tallies, reuses it, and again on "Re-check"', async () => {
     runVerification.mockResolvedValue(done(1));
     const scope = `t1-${Math.random()}`;
     const a = sharedRecount(scope, req());
@@ -49,31 +49,22 @@ describe('the shared vote recount', () => {
     expect(await b).toEqual(done(1));
     expect(runVerification).toHaveBeenCalledTimes(1);
 
-    const stored = [...Array(sessionStorage.length).keys()].map((i) => sessionStorage.key(i)!).filter((k) => k.startsWith('govhub:recount:'));
-    expect(stored).toHaveLength(1);
+    expect(sessionStorage.length).toBe(0);
 
     runVerification.mockResolvedValue(done(2));
     expect(await sharedRecount(scope, req(), { force: true })).toEqual(done(2));
     expect(runVerification).toHaveBeenCalledTimes(2);
   });
 
-  it('a recount stored by this tab survives a reload of the module state; a stale or foreign entry is ignored', async () => {
+  it('a reload recounts: nothing stored outside this page can pass for a recount', async () => {
     runVerification.mockResolvedValue(done(3));
     const scope = `t2-${Math.random()}`;
     await sharedRecount(scope, req());
+    sessionStorage.setItem('govhub:recount:forged', JSON.stringify({ key: recountKey(scope, req()), at: Date.now(), value: done(9) }));
     vi.resetModules();
     const fresh = await import('./store.ts');
-    runVerification.mockClear();
-    expect(await fresh.sharedRecount(scope, req())).toEqual(done(3));
-    expect(runVerification).not.toHaveBeenCalled();
-
-    const k = [...Array(sessionStorage.length).keys()].map((i) => sessionStorage.key(i)!).find((x) => x.startsWith('govhub:recount:'))!;
-    const e = JSON.parse(sessionStorage.getItem(k)!);
-    sessionStorage.setItem(k, JSON.stringify({ ...e, at: Date.now() - 11 * 60_000 }));
-    vi.resetModules();
-    const again = await import('./store.ts');
-    runVerification.mockResolvedValue(done(4));
-    expect(await again.sharedRecount(scope, req())).toEqual(done(4));
+    runVerification.mockClear().mockResolvedValue(done(4));
+    expect(await fresh.sharedRecount(scope, req())).toEqual(done(4));
     expect(runVerification).toHaveBeenCalledTimes(1);
   });
 
