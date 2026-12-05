@@ -170,6 +170,14 @@ export function canUnlock(d: ProposalDraft): boolean {
 }
 
 /**
+ * Whether a proposal in progress can be discarded: only while no money is on its way. Once a fee transaction exists or money reached
+ * the deposit address, this record is what finishes the proposal (or finds the money), so it is kept.
+ */
+export function canDiscard(d: ProposalDraft): boolean {
+  return !collateralTxid(d) && !depositArrived(d) && d.payment?.funding?.state !== 'broadcast';
+}
+
+/**
  * Back to Review: the lock, the payment choice (no money moved) and the backup (it held the old lock) are dropped. A deposit address
  * already shown stays reserved, so a late payment to it never funds the changed proposal.
  */
@@ -190,7 +198,8 @@ const depositOutputs = (d: ProposalDraft): Set<string> =>
  * transaction and deposits cleared) is not a stale save.
  */
 export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraft, next: ProposalDraft): string | null {
-  if (!stored) return null;
+  // every open draft was saved before it opened: gone means discarded elsewhere. A save that records money still goes through.
+  if (!stored) return canDiscard(next) ? 'This proposal was discarded in another tab or window.' : null;
   if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
   if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
   const sf = stored.payment?.funding;
@@ -228,9 +237,17 @@ export interface DraftStore {
   save(d: ProposalDraft): void;
   remove(id: string): void;
   list(network?: CoreNetwork): ProposalDraft[];
+  /**
+   * Discards the stored draft `id` for `identityId` (read again here: only one that identity may see, only while no money is on its
+   * way); the deposit addresses it showed stay reserved (a wallet may still pay them). False: it was already gone. Throws otherwise.
+   */
+  discard(id: string, identityId: string): boolean;
+  /** Deposit addresses of discarded drafts: never handed out again. */
+  reserved(): string[];
 }
 
 const PREFIX = 'govhub.proposalDraft.';
+const RESERVED_KEY = 'govhub.reservedDepositAddresses';
 
 const isDraft = (x: unknown): x is ProposalDraft => {
   const d = x as ProposalDraft | null;
@@ -246,7 +263,27 @@ export function draftStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'remov
       return null;
     }
   };
+  const reserved = (): string[] => {
+    try {
+      const v = JSON.parse(storage.getItem(RESERVED_KEY) ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((a): a is string => typeof a === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
   return {
+    reserved,
+    discard: (id, identityId) => {
+      const d = parse(storage.getItem(PREFIX + id));
+      if (!d) return false;
+      if (!draftVisibleTo(d, identityId)) throw new Error('it belongs to another sign-in');
+      if (!canDiscard(d)) throw new Error('money for it is on its way, so it is kept');
+      const retired = Array.isArray(d.retiredDeposits) ? d.retiredDeposits : [];
+      const shown = [d.payment?.funding?.address, ...retired].filter((a): a is string => typeof a === 'string' && a.length > 0);
+      if (shown.length) storage.setItem(RESERVED_KEY, JSON.stringify([...new Set([...reserved(), ...shown])]));
+      storage.removeItem(PREFIX + d.id);
+      return true;
+    },
     load: (id) => parse(storage.getItem(PREFIX + id)),
     save: (d) => storage.setItem(PREFIX + d.id, JSON.stringify({ ...d, updatedAt: Date.now() })),
     remove: (id) => storage.removeItem(PREFIX + id),
@@ -388,8 +425,8 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
  * A deposit index no draft in this browser uses: a random free one among the first `gap` (all within a recovery scan's reach), so two
  * devices with the same sign-in rarely pick the same address; past those, the next free one.
  */
-export function nextDepositIndex(drafts: readonly ProposalDraft[], addressAt: (index: number) => string, gap = 20, random = Math.random): number {
-  const used = new Set<string>();
+export function nextDepositIndex(drafts: readonly ProposalDraft[], addressAt: (index: number) => string, gap = 20, random = Math.random, reserved: readonly string[] = []): number {
+  const used = new Set<string>(reserved);
   for (const d of drafts) {
     if (d.payment?.funding?.address) used.add(d.payment.funding.address);
     for (const a of Array.isArray(d.retiredDeposits) ? d.retiredDeposits : []) if (typeof a === 'string') used.add(a);

@@ -34,6 +34,47 @@
   display: grid;
   gap: var(--s-2);
 }
+.pw-draft-row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: stretch;
+}
+.pw-draft-row .choice {
+  flex: 1;
+  min-inline-size: 0;
+}
+.pw-draft-row .choice b {
+  overflow-wrap: anywhere;
+}
+.pw-discard {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: var(--radius-l);
+}
+.pw-discard:hover {
+  color: var(--fail);
+}
+.pw-discard-confirm {
+  margin-block-start: var(--s-2);
+}
+.pw-discard-confirm p {
+  margin: 0 0 var(--s-2);
+}
+.pw-discarded:empty {
+  margin: 0;
+}
+@media (max-width: 30rem) {
+  .pw-discard-l {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 .pw-drafts .choice,
 .pw-choices .choice {
   inline-size: 100%;
