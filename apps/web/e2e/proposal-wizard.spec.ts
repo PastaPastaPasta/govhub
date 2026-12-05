@@ -321,4 +321,3 @@ test.describe('create a proposal (fixtures)', () => {
     expect(stored.payment.funding.deposits).toHaveLength(1);
   });
 });
-

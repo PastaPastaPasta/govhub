@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -215,3 +215,33 @@ describe('back from Pay the fee to Review', () => {
     expect(() => unlockDraft({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toThrow(/can no longer be changed/);
   });
 });
+
+describe('saves from a tab that fell behind', () => {
+  const dep = { txid: 'cd'.repeat(32), vout: 0, value: '150000000', confirmed: true };
+  const tx = { raw: '00', txid: 'ef'.repeat(32), feeDuffs: '1', changeDuffs: '0', burnDuffs: '100000000' };
+  const base = () => ({ ...locked(), owner: 'ALICE' });
+  const at = (d: ProposalDraft, f: object) => ({ ...d, payment: { method: 'browser' as const, funding: funding('awaiting-deposit', f) } });
+
+  it('passes when nothing moved on, and refuses another owner, a changed lock, a dropped fee transaction or deposit', () => {
+    const d = base();
+    expect(staleSaveProblem(null, d, d)).toBeNull();
+    expect(staleSaveProblem(d, d, { ...d, editStep: 2 })).toBeNull();
+    expect(staleSaveProblem({ ...d, owner: 'BOB' }, d, d)).toMatch(/another sign-in/);
+    expect(staleSaveProblem(unlockDraft(d), d, d)).toMatch(/changed in another tab/);
+    const paid = at(d, { deposits: [dep], tx, state: 'building' });
+    expect(staleSaveProblem(paid, d, at(d, {}))).toMatch(/paid in another tab/);
+    const deposited = at(d, { deposits: [dep] });
+    expect(staleSaveProblem(deposited, d, unlockDraft(at(d, {})))).toMatch(/arrived in another tab/);
+    expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [dep, { ...dep, vout: 1 }] }))).toBeNull();
+  });
+
+  it("lets through the deposit runner's own reset after the network refused its fee transaction", () => {
+    const d = base();
+    const built = at(d, { deposits: [dep], tx, state: 'building' });
+    const reset = at(d, { deposits: [], rejected: [tx.txid] });
+    expect(staleSaveProblem(built, built, reset)).toBeNull();
+    // a stale copy that only lacks the transaction is no reset
+    expect(staleSaveProblem(built, built, at(d, { deposits: [] }))).toMatch(/paid in another tab/);
+  });
+});
+

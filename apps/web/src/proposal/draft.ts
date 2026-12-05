@@ -174,6 +174,26 @@ export function unlockDraft(d: ProposalDraft): ProposalDraft {
   return { ...rest, editStep: 2, ...(shown ? { retiredDeposits: [...(d.retiredDeposits ?? []), shown] } : {}) };
 }
 
+const depositEvidence = (d: ProposalDraft): number => (d.payment?.funding?.deposits.length ?? 0) + (d.payment?.funding?.lateDeposits?.length ?? 0);
+
+/**
+ * Why a save of `next` (made from this tab's `cur`) must be refused because the stored copy moved on in another tab or window, or
+ * null. The deposit runner's own reset after the network refused its fee transaction (same address, one more rejected txid, its
+ * transaction and deposits cleared) is not a stale save.
+ */
+export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraft, next: ProposalDraft): string | null {
+  if (!stored) return null;
+  if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
+  if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
+  const sf = stored.payment?.funding;
+  const nf = next.payment?.funding;
+  const reset = !!sf && !!nf && nf.address === sf.address && (nf.rejected?.length ?? 0) > (sf.rejected?.length ?? 0);
+  if (reset) return null;
+  if (collateralTxid(stored) && !collateralTxid(next)) return 'This proposal was paid in another tab or window.';
+  if (depositEvidence(next) < depositEvidence(stored)) return 'A payment for this proposal arrived in another tab or window.';
+  return null;
+}
+
 export function draftStage(d: ProposalDraft): DraftStage {
   if (!d.lock) return 'edit';
   if (!d.payment?.txid) return 'pay';

@@ -9,7 +9,7 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canUnlock, collateralTxid, draftOwner, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, draftOwner, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
 import { demoServices, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
@@ -199,12 +199,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
         setSaveError(`${why} Reload the page to continue.`);
         throw new Error(why);
       };
-      if (stored?.owner && stored.owner !== next.owner) refuse('This proposal belongs to another sign-in.');
-      if (stored && collateralTxid(stored) && !collateralTxid(next)) refuse('This proposal was paid in another tab or window.');
-      if (stored?.lock && !canUnlock(stored) && next.lock?.govHash !== stored.lock.govHash) refuse('Money for this proposal arrived in another tab or window.');
-      if (stored && stored.lock?.govHash !== cur.lock?.govHash) refuse('This proposal was changed in another tab or window.');
-      const evidence = (d: ProposalDraft | null) => (d?.payment?.funding?.deposits.length ?? 0) + (d?.payment?.funding?.lateDeposits?.length ?? 0);
-      if (evidence(next) < evidence(stored)) refuse('A payment for this proposal arrived in another tab or window.');
+      const problem = staleSaveProblem(stored, cur, next);
+      if (problem) refuse(problem);
       // a deposit address another tab showed stays reserved even when this save drops it
       const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
       const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));
