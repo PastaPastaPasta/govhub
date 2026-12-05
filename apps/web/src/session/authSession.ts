@@ -17,7 +17,7 @@ export interface AppAuthSession extends Session {
 export const isWalletSession = (s: Session | null | undefined): boolean => (s as Partial<AppAuthSession> | null | undefined)?.auth?.source === 'wallet';
 
 /** Why a wallet sign-in cannot get an MN badge. */
-export const WALLET_BADGE_TEXT = 'MN badges need a sign-in with your recovery phrase or key: a wallet sign-in can only write govhub comments, reactions and posts.';
+export const WALLET_BADGE_TEXT = 'MN badges need a sign-in with your recovery phrase or key: a wallet sign-in can only write Governance comments, reactions and posts.';
 
 /**
  * `onKeyDisabled`: a wallet session's key turned out disabled on Platform (revoked in the wallet). The write rejects with a
@@ -34,7 +34,7 @@ export function appSessionFromAuth(auth: AuthSession, platform: () => Promise<Pl
     async signAndBroadcastDocument(op) {
       assertLive(auth);
       // a wallet key is bound to one contract: a write elsewhere would be refused by Platform and still cost fees from its budget
-      if (auth.source === 'wallet' && op.contractId !== auth.boundContractId) throw new Error('Your wallet sign-in can only write govhub comments, reactions and posts. Sign in with a recovery phrase for this.');
+      if (auth.source === 'wallet' && op.contractId !== auth.boundContractId) throw new Error('Your wallet sign-in can only write Governance comments, reactions and posts. Sign in with a recovery phrase for this.');
       const port = await platform();
       try {
         return await port.writeDocument({

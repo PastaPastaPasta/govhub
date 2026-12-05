@@ -1,5 +1,5 @@
 // Masternode poll pieces shared by the list and the poll page: tally bars, status wording, the list card and the "not yet" notice.
-import { Link } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { formatDate, formatDuration, formatInt, shortHash } from '../lib/format.ts';
 import { CommentsLink } from '../ui/CommentsLink.tsx';
 import { contenderClass } from '../contests/ui.tsx';
@@ -127,7 +127,7 @@ export function PollCard({ poll, state, endsAt, nowMs, totalPower, comments }: {
         </h3>
       </div>
       <div className="crow-status">
-        <span className={`tag ptag-${tag.tone}`} data-testid="poll-status">
+        <span className={`tag dh-badge ptag-${tag.tone}`} data-testid="poll-status">
           {tag.text}
         </span>
         {when !== null && <p className="small muted">{when > nowMs ? `Ends ${formatDate(when / 1000)}` : `Ended ${formatDate(when / 1000)}`}</p>}
@@ -172,13 +172,13 @@ function YesNoSummary({ poll, state, totalPower, nowMs }: { poll: YesNoPoll; sta
 /** The calm "not yet" state: the network does not run masternode polls yet (it is read again every few minutes). */
 export function PollsNotYet({ network }: { network: string }) {
   return (
-    <div className="panel polls-soon" data-testid="polls-not-yet">
+    <div className="panel dh-card polls-soon" data-testid="polls-not-yet">
       <h2>Masternode polls arrive with Dash Platform 5.1 on {network}</h2>
       <p>
         Masternode polls are questions anyone can put to the masternodes: a yes or no, or a choice among several answers. They come with Platform protocol version 15, which {network} has not
         switched to yet. It switches once enough evonodes run Platform 5.1.
       </p>
-      <p className="small muted">govhub checks Platform for them every few minutes, so this page shows them as soon as they are there. Nothing needs updating on your side.</p>
+      <p className="small muted">Governance checks Platform for them every few minutes, so this page shows them as soon as they are there. Nothing needs updating on your side.</p>
     </div>
   );
 }
