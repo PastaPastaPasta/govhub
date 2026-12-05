@@ -5,6 +5,10 @@
 html { font-size: 16px; }
 :root { --track: var(--dh-track, var(--dh-sunken)); }
 
+/* Discard on a proposal in progress: as tall as its row, and its hover warns (the shell's button height and ink hover would win otherwise) */
+.pw-discard.dh-btn { height: auto; align-self: stretch; }
+.pw-discard.dh-btn:hover { color: var(--dh-bad); }
+
 /* ---- landing: payout, then budget ---------------------------------------------------------------------------- */
 .main:has(> .gov-hero) { padding-block-start: var(--dh-5); }
 .budget.gov-hero { display: grid; gap: var(--gv-group); margin-block: 0 var(--gv-section); }
