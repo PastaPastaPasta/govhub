@@ -151,8 +151,14 @@ export function draftVisibleTo(d: ProposalDraft, identityId: string | null | und
   return owner === undefined || owner === identityId;
 }
 
-/** Money seen at this draft's deposit address: it is meant for these exact details. */
-export const depositArrived = (d: ProposalDraft): boolean => !!(d.payment?.funding?.deposits.length || d.payment?.funding?.lateDeposits?.length);
+/**
+ * Money seen at this draft's deposit address: it is meant for these exact details. A fee transaction the network refused counts too:
+ * the runner then clears its record and scans the address again, so the money may be there while the lists are empty.
+ */
+export const depositArrived = (d: ProposalDraft): boolean => {
+  const f = d.payment?.funding;
+  return !!(f?.deposits.length || f?.lateDeposits?.length || f?.rejected?.length);
+};
 
 /**
  * Whether the proposal can go back to Review (and be changed, which needs a new lock and a new backup): only while no fee

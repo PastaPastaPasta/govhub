@@ -244,8 +244,13 @@ describe('saves from a tab that fell behind', () => {
     const built = at(d, { deposits: [dep], tx, state: 'building' });
     const reset = at(d, { deposits: [], rejected: [tx.txid] });
     expect(staleSaveProblem(built, built, reset)).toBeNull();
+    // after the reset the lists are empty until the address is scanned again, but Back stays closed
+    expect(canUnlock(reset)).toBe(false);
+    // a late deposit another tab recorded meanwhile is dropped by the reset (the rescan finds it again); Back still stays closed
+    const late = at(d, { deposits: [dep], tx, state: 'building', lateDeposits: [{ ...dep, vout: 1 }] });
+    expect(staleSaveProblem(late, built, reset)).toBeNull();
+    expect(canUnlock(reset)).toBe(false);
     // a stale copy that only lacks the transaction is no reset
     expect(staleSaveProblem(built, built, at(d, { deposits: [] }))).toMatch(/paid in another tab/);
   });
 });
-
