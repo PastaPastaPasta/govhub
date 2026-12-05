@@ -477,44 +477,47 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
   return (
     <div className="funding" aria-live="polite" data-testid="p-deposit" data-state={view?.state ?? f.state}>
       {view && view.state === 'awaiting-deposit' && (
-        <div className="deposit">
-          <Qr text={view.uri} label={`Dash payment request to ${view.address}`} />
-          <div className="deposit-text">
-            {seen > 0n && view.remainingDuffs > 0n ? (
-              <p data-testid="p-underpaid">
-                Received <b>{fmt(seen)}</b>, still need <b>{fmt(view.remainingDuffs)}</b>. Send the rest to the same address.
+        <div className="pw-deposit" data-testid="p-deposit-pay">
+          {/* what to send first, then where (QR and address together), then the fine print; the change address last, never next to the pay-to one */}
+          {seen > 0n && view.remainingDuffs > 0n ? (
+            <p className="pw-deposit-lead" data-testid="p-underpaid">
+              Received <b>{fmt(seen)}</b>, still need <b>{fmt(view.remainingDuffs)}</b>. Send the rest to the same one-time address.
+            </p>
+          ) : seen > 0n ? (
+            <p className="pw-deposit-lead">
+              Received <b>{fmt(seen)}</b>: enough. Waiting for InstantSend or a block.
+            </p>
+          ) : (
+            <p className="pw-deposit-lead" data-testid="p-deposit-lead">
+              Send <b data-testid="p-deposit-amount">{fmt(view.remainingDuffs)}</b> to this one-time address
+            </p>
+          )}
+          <div className="deposit">
+            <Qr text={view.uri} label={`Dash payment request to ${view.address}`} />
+            <div className="deposit-addr">
+              <p className="address" data-testid="p-deposit-address">
+                {view.address}
               </p>
-            ) : seen > 0n ? (
-              <p>
-                Received <b>{fmt(seen)}</b>: enough. Waiting for InstantSend or a block.
-              </p>
-            ) : (
-              <p>
-                Send <b data-testid="p-deposit-amount">{fmt(view.remainingDuffs)}</b> to this one-time address. Any extra comes back to {f.refundAddress}.
-              </p>
-            )}
-            <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
+              <div className="form-actions">
+                <button type="button" className="btn btn-s" onClick={() => navigator.clipboard?.writeText(view.address)}>
+                  Copy address
+                </button>
+                <a className="btn btn-s" href={view.uri}>
+                  Open in wallet
+                </a>
+                {services.simulatePayment && (
+                  <button type="button" className="btn btn-s btn-primary" onClick={services.simulatePayment} data-testid="p-demo-pay">
+                    Simulate the payment (demo)
+                  </button>
+                )}
+              </div>
+              <p className="muted small">Scan the QR code with DashPay or any Dash wallet, or copy the address.</p>
+            </div>
           </div>
-        </div>
-      )}
-      {view && view.state === 'awaiting-deposit' && (
-        <div className="deposit-addr">
-          <p className="address" data-testid="p-deposit-address">
-            {view.address}
+          <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
+          <p className="muted small pw-change-note" data-testid="p-change-note">
+            Any extra comes back to: <span className="break">{f.refundAddress}</span>
           </p>
-          <div className="form-actions">
-            <button type="button" className="btn btn-s" onClick={() => navigator.clipboard?.writeText(view.address)}>
-              Copy address
-            </button>
-            <a className="btn btn-s" href={view.uri}>
-              Open in wallet
-            </a>
-            {services.simulatePayment && (
-              <button type="button" className="btn btn-s btn-primary" onClick={services.simulatePayment} data-testid="p-demo-pay">
-                Simulate the payment (demo)
-              </button>
-            )}
-          </div>
         </div>
       )}
       <ol className="fund-steps">
