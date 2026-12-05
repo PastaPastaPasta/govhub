@@ -70,11 +70,11 @@ export function NewProposalPage() {
         onNew={() => adopt({ ...newDraft(network, Date.now(), me), ...(services.demo ? { demo: true } : {}) })}
         onRestored={(d) => adopt(mergeDraft(store.load(d.id), { ...d, owner: me }))}
         onDiscard={(d) => {
-          // read again: only the signed-in identity's own draft, and only while no money is on its way
-          const cur = store.load(d.id);
-          if (!cur || !draftVisibleTo(cur, me)) return;
-          store.discard(cur);
-          setNonce((n) => n + 1);
+          try {
+            return store.discard(d.id, me);
+          } finally {
+            setNonce((n) => n + 1);
+          }
         }}
       />
     );
@@ -120,8 +120,8 @@ interface StartProps {
   onOpen(d: ProposalDraft): void;
   onNew(): void;
   onRestored(d: ProposalDraft): void;
-  /** Throws when it could not (money arrived meanwhile, or storage failed). */
-  onDiscard(d: ProposalDraft): void;
+  /** False: it was already gone. Throws when it could not be discarded (money arrived meanwhile, or storage failed). */
+  onDiscard(d: ProposalDraft): boolean;
 }
 
 const draftName = (d: ProposalDraft) => d.lock?.name || d.inputs.name || 'Untitled proposal';
@@ -132,16 +132,12 @@ function Start({ drafts, demo, onOpen, onNew, onRestored, onDiscard }: StartProp
   const continueRef = useRef<HTMLHeadingElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [discarded, setDiscarded] = useState<string | null>(null);
+  const [discarded, setDiscarded] = useState<{ text: string; n: number } | null>(null);
+  /** Throws (the item shows why) when it could not be discarded. */
   const discard = (d: ProposalDraft) => {
-    setError(null);
-    try {
-      onDiscard(d);
-    } catch (e) {
-      setError(`It could not be discarded: ${(e as Error).message}`);
-      return;
-    }
-    setDiscarded(draftName(d));
+    const gone = onDiscard(d);
+    // a new node each time, so the same name twice is announced twice
+    setDiscarded((p) => ({ text: gone ? `Discarded “${draftName(d)}”.` : `“${draftName(d)}” was already discarded.`, n: (p?.n ?? 0) + 1 }));
     // the button that had focus is gone: continue from the list, or from "Start a new proposal" once it is empty
     requestAnimationFrame(() => (drafts.length > 1 ? continueRef.current : newRef.current)?.focus());
   };
@@ -180,7 +176,7 @@ function Start({ drafts, demo, onOpen, onNew, onRestored, onDiscard }: StartProp
         </section>
       )}
       <p role="status" className="muted small pw-discarded" data-testid="p-discarded">
-        {discarded && `Discarded “${discarded}”.`}
+        {discarded && <span key={discarded.n}>{discarded.text}</span>}
       </p>
       <div className="form-actions">
         <button type="button" ref={newRef} className="btn btn-primary btn-l" onClick={onNew} data-testid="p-new">
@@ -214,6 +210,15 @@ function Start({ drafts, demo, onOpen, onNew, onRestored, onDiscard }: StartProp
 /** One proposal in progress: open it, or discard it after a confirm (only while no money is on its way). */
 function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOpen(): void; onDiscard(): void }) {
   const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = () => {
+    setError(null);
+    try {
+      onDiscard();
+    } catch (e) {
+      setError(`It can't be discarded: ${(e as Error).message}.`);
+    }
+  };
   const askRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
@@ -224,18 +229,20 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
   }, [asking]);
   const cancel = () => {
     back.current = true;
+    setError(null);
     setAsking(false);
   };
   const name = draftName(d);
   const textId = `pw-discard-q-${d.id}`;
   const boxId = `pw-discard-box-${d.id}`;
+  const metaId = `pw-draft-meta-${d.id}`;
   const method = d.payment?.method;
   return (
     <li data-testid="p-draft" data-draft={d.id}>
       <div className="pw-draft-row">
         <button type="button" className="choice" onClick={onOpen}>
           <b>{name}</b>
-          <span className="small muted">
+          <span className="small muted" id={metaId}>
             {STAGE_TEXT[draftStage(d)]}
             {d.lock && ` · ${shortHash(d.lock.govHash, 6)}`} · {formatDateTime(Math.floor(d.updatedAt / 1000))}
           </span>
@@ -246,6 +253,7 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
             ref={askRef}
             className="btn btn-quiet pw-discard"
             aria-label={`Discard ${name}`}
+            aria-describedby={metaId}
             aria-expanded={asking}
             aria-controls={asking ? boxId : undefined}
             onClick={() => (asking ? cancel() : setAsking(true))}
@@ -277,8 +285,13 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
             {d.payment?.funding && ' If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does).'}
             {method === 'core' && ' If you already ran the gobject prepare command, the fee is paid: keep it instead, to submit the proposal.'}
           </p>
+          {error && (
+            <p className="error" role="alert" data-testid="p-discard-error">
+              {error}
+            </p>
+          )}
           <div className="form-actions">
-            <button type="button" className="btn btn-s btn-danger" onClick={onDiscard} data-testid="p-discard-yes">
+            <button type="button" className="btn btn-s btn-danger" onClick={confirm} data-testid="p-discard-yes">
               Discard
             </button>
             <button type="button" ref={keepRef} className="btn btn-s" onClick={cancel} data-testid="p-discard-no">

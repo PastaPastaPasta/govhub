@@ -198,7 +198,8 @@ const depositOutputs = (d: ProposalDraft): Set<string> =>
  * transaction and deposits cleared) is not a stale save.
  */
 export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraft, next: ProposalDraft): string | null {
-  if (!stored) return null;
+  // every open draft was saved before it opened: gone means discarded elsewhere. A save that records money still goes through.
+  if (!stored) return canDiscard(next) ? 'This proposal was discarded in another tab or window.' : null;
   if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
   if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
   const sf = stored.payment?.funding;
@@ -236,8 +237,11 @@ export interface DraftStore {
   save(d: ProposalDraft): void;
   remove(id: string): void;
   list(network?: CoreNetwork): ProposalDraft[];
-  /** Removes a draft that may be discarded; the deposit addresses it showed stay reserved (a wallet may still pay them). */
-  discard(d: ProposalDraft): void;
+  /**
+   * Discards the stored draft `id` for `identityId` (read again here: only one that identity may see, only while no money is on its
+   * way); the deposit addresses it showed stay reserved (a wallet may still pay them). False: it was already gone. Throws otherwise.
+   */
+  discard(id: string, identityId: string): boolean;
   /** Deposit addresses of discarded drafts: never handed out again. */
   reserved(): string[];
 }
@@ -269,11 +273,16 @@ export function draftStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'remov
   };
   return {
     reserved,
-    discard: (d) => {
-      if (!canDiscard(d)) throw new Error('money for this proposal is on its way: it can no longer be discarded');
-      const shown = [d.payment?.funding?.address, ...(d.retiredDeposits ?? [])].filter((a): a is string => !!a);
+    discard: (id, identityId) => {
+      const d = parse(storage.getItem(PREFIX + id));
+      if (!d) return false;
+      if (!draftVisibleTo(d, identityId)) throw new Error('it belongs to another sign-in');
+      if (!canDiscard(d)) throw new Error('money for it is on its way, so it is kept');
+      const retired = Array.isArray(d.retiredDeposits) ? d.retiredDeposits : [];
+      const shown = [d.payment?.funding?.address, ...retired].filter((a): a is string => typeof a === 'string' && a.length > 0);
       if (shown.length) storage.setItem(RESERVED_KEY, JSON.stringify([...new Set([...reserved(), ...shown])]));
       storage.removeItem(PREFIX + d.id);
+      return true;
     },
     load: (id) => parse(storage.getItem(PREFIX + id)),
     save: (d) => storage.setItem(PREFIX + d.id, JSON.stringify({ ...d, updatedAt: Date.now() })),

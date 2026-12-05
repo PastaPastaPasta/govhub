@@ -224,7 +224,7 @@ describe('saves from a tab that fell behind', () => {
 
   it('passes when nothing moved on, and refuses another owner, a changed lock, a dropped fee transaction or deposit', () => {
     const d = base();
-    expect(staleSaveProblem(null, d, d)).toBeNull();
+    expect(staleSaveProblem(null, d, d)).toMatch(/discarded in another tab/);
     expect(staleSaveProblem(d, d, { ...d, editStep: 2 })).toBeNull();
     expect(staleSaveProblem({ ...d, owner: 'BOB' }, d, d)).toMatch(/another sign-in/);
     expect(staleSaveProblem(unlockDraft(d), d, d)).toMatch(/changed in another tab/);
@@ -275,26 +275,42 @@ describe('discarding a proposal in progress', () => {
     expect(canDiscard({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toBe(false);
   });
 
-  it('removes only that draft and keeps the deposit addresses it showed reserved', () => {
+  it('removes only that draft, only for its owner, and keeps the deposit addresses it showed reserved', () => {
     const st = memStorage();
     const s = draftStore(st);
-    const a = { ...at(locked(), { address: 'yA' }), retiredDeposits: ['yOld'] };
-    const b = newDraft('mainnet', 2);
+    const a = { ...at(locked(), { address: 'yA' }), owner: 'ALICE', retiredDeposits: ['yOld'] };
+    const b = newDraft('mainnet', 2, 'ALICE');
     s.save(a);
     s.save(b);
-    s.discard(a);
+    expect(() => s.discard(a.id, 'BOB')).toThrow(/belongs to another sign-in/);
+    expect(s.load(a.id)).not.toBeNull();
+    expect(s.discard(a.id, 'ALICE')).toBe(true);
     expect(s.load(a.id)).toBeNull();
     expect(s.load(b.id)).not.toBeNull();
     expect(s.reserved()).toEqual(['yA', 'yOld']);
-    s.discard(b);
+    expect(s.discard(a.id, 'ALICE')).toBe(false);
+    expect(s.discard(b.id, 'ALICE')).toBe(true);
     expect(s.reserved()).toEqual(['yA', 'yOld']);
     expect(nextDepositIndex([], (i) => ['yA', 'yOld', 'yC'][i] ?? `z${i}`, 3, () => 0, s.reserved())).toBe(2);
-    const paid = at(locked(), { deposits: [dep] });
+    // the stored copy decides: one that money reached meanwhile is kept
+    const paid = { ...at(locked(), { deposits: [dep] }), owner: 'ALICE' };
     s.save(paid);
-    expect(() => s.discard(paid)).toThrow(/can no longer be discarded/);
+    expect(() => s.discard(paid.id, 'ALICE')).toThrow(/money for it is on its way/);
     expect(s.load(paid.id)).not.toBeNull();
+    // malformed fields never break a discard or reserve junk
+    const odd = { ...newDraft('mainnet', 3, 'ALICE'), retiredDeposits: 'yZ' as unknown as string[] };
+    s.save(odd);
+    expect(s.discard(odd.id, 'ALICE')).toBe(true);
+    expect(s.reserved()).toEqual(['yA', 'yOld']);
     st.setItem('govhub.reservedDepositAddresses', '{junk');
     expect(s.reserved()).toEqual([]);
+  });
+
+  it('a wizard in another tab cannot bring a discarded draft back, unless it records money', () => {
+    const d = { ...locked(), owner: 'ALICE' };
+    expect(staleSaveProblem(null, d, { ...d, editStep: 1 })).toMatch(/discarded in another tab/);
+    expect(staleSaveProblem(null, d, at(d, { deposits: [dep] }))).toBeNull();
+    expect(staleSaveProblem(null, d, { ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toBeNull();
   });
 });
 
