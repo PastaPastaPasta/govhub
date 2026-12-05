@@ -532,7 +532,12 @@ html { font-size: 16px; }
 .contests-to-ended:hover { color: var(--dh-ink); text-decoration-color: currentColor; }
 .past a.p-label, .past a.p-label bdi { color: var(--dh-ink); text-decoration: none; }
 .past a.p-label:hover bdi { text-decoration: underline; }
-:is(.budget-panel details.learn, .contests details, .vote-ways details) > summary { color: var(--dh-ink); }
+/* secondary and advanced disclosures are neutral, darkening and underlined on hover: blue is kept for the primary next action (the shell's
+   summary is brand blue, and it would win over the gov layer's neutral rules); the chevron follows the text */
+.dh-disclosure > summary { color: var(--dh-ink-2); }
+.dh-disclosure > summary:hover { color: var(--dh-ink); text-decoration: underline; text-underline-offset: 3px; }
+/* disclosures that are section or panel headings (verification drawer, superblocks, Treasury groups, Settings groups) stay headings: ink, no underline */
+.dh-disclosure:is(.dh-panel, .drawer-section, .group) > summary, .dh-disclosure:is(.dh-panel, .drawer-section, .group) > summary:hover { color: var(--dh-ink); text-decoration: none; }
 .owner-words-info { color: var(--dh-ink-2); }
 .prow-fund > .tag.dh-badge--info, .tag.tag-info { background: var(--dh-chip); color: var(--dh-ink-2); }
 .key.key-seg { background: var(--pass-fill); }
