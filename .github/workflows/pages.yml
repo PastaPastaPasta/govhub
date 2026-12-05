@@ -27,6 +27,17 @@ jobs:
         run: npm run build -w @govhub/web
         env:
           GOVHUB_BASE: ${{ steps.pages.outputs.base_path }}/
+      # A tab opened before this deploy still loads its code chunks for a week: earlier builds' assets are carried from run to run.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .pages-assets
+          key: pages-assets-${{ github.run_id }}
+          restore-keys: pages-assets-
+      - run: node apps/web/scripts/keep-old-assets.mjs .pages-assets apps/web/dist/assets 7
+      - uses: actions/cache/save@v4
+        with:
+          path: .pages-assets
+          key: pages-assets-${{ github.run_id }}
       # SPA fallback: GitHub Pages serves 404.html for unknown paths, so deep links like /p/<name> load the app.
       - run: cp apps/web/dist/index.html apps/web/dist/404.html
       - uses: actions/upload-pages-artifact@v3

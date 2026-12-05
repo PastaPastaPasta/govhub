@@ -23,6 +23,7 @@ import { TrustPage } from './pages/TrustPage.tsx';
 import { MasternodesPage } from './pages/MasternodesPage.tsx';
 import { MyVotesPage } from './pages/MyVotesPage.tsx';
 import { KeyringProvider } from './voting/KeyringContext.tsx';
+import { installStaleChunkHandlers } from './lib/staleChunk.ts';
 import { lazy, Suspense, useEffect } from 'react';
 
 // The wizard brings key derivation and transaction building (@govhub/auth): loaded when it is opened.
@@ -56,6 +57,9 @@ function NotFoundPage() {
     </section>
   );
 }
+
+// before anything lazy is loaded: a tab older than the current deploy reloads (or says so) instead of failing
+installStaleChunkHandlers();
 
 createRoot(document.getElementById('root')!).render(
   // inside another page's frame: no app at all (no data, no storage, nothing to click), only a way out
