@@ -86,7 +86,8 @@ That code could show anything and skip every check. No check inside the app can 
 What exists to limit this:
 
 - A strict Content-Security-Policy, injected only into the built `index.html` (`apps/web/vite.config.ts:12-34`). Scripts and
-  workers are same-origin only. `connect-src` allows any `https:` origin, because every backend is user-configurable.
+  workers are same-origin only, plus one exact script path: Cloudflare's Web Analytics beacon
+  (`https://static.cloudflareinsights.com/beacon.min.js/`), which the edge injects on dashhq.org. `connect-src` allows any `https:` origin, because every backend is user-configurable.
 - `<meta name="referrer" content="no-referrer">` (`apps/web/index.html:7`).
 - The app refuses to run inside another page's frame (`apps/web/src/app/frame.tsx`).
 - Dependencies are pinned by `package-lock.json` and installed with `npm ci`.
