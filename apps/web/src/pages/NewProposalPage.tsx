@@ -299,7 +299,7 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
           <button
             type="button"
             ref={askRef}
-            className="btn btn-quiet pw-discard"
+            className="btn dh-btn btn-quiet dh-btn--quiet pw-discard"
             aria-label={`Discard ${name}`}
             aria-describedby={metaId}
             aria-expanded={asking}
@@ -317,7 +317,7 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
       {asking && (
         <div
           id={boxId}
-          className="notice-box small pw-discard-confirm"
+          className="notice-box dh-notice dh-notice--info small pw-discard-confirm"
           role="group"
           aria-labelledby={textId}
           data-testid="p-discard-confirm"
@@ -343,11 +343,11 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
           )}
           <div className="form-actions">
             {canDiscard(d) && (
-              <button type="button" className="btn btn-s btn-danger" onClick={confirm} data-testid="p-discard-yes">
+              <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-danger dh-btn--destructive" onClick={confirm} data-testid="p-discard-yes">
                 Discard
               </button>
             )}
-            <button type="button" ref={keepRef} className="btn btn-s" onClick={cancel} data-testid="p-discard-no">
+            <button type="button" ref={keepRef} className="btn dh-btn btn-s dh-btn--sm" onClick={cancel} data-testid="p-discard-no">
               {canDiscard(d) ? 'Keep it' : 'OK'}
             </button>
           </div>
