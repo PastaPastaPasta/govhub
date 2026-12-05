@@ -27,6 +27,18 @@ jobs:
         run: npm run build -w @govhub/web
         env:
           GOVHUB_BASE: ${{ steps.pages.outputs.base_path }}/
+      # A tab opened before this deploy still loads its code chunks for a week after they stop being live: the live site's assets are
+      # read before it is replaced, and older builds' are carried from run to run.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .pages-assets
+          key: pages-assets-${{ github.run_id }}
+          restore-keys: pages-assets-
+      - run: node apps/web/scripts/keep-old-assets.mjs .pages-assets apps/web/dist/assets 7 --live "${{ steps.pages.outputs.base_url }}/"
+      - uses: actions/cache/save@v4
+        with:
+          path: .pages-assets
+          key: pages-assets-${{ github.run_id }}
       # SPA fallback: GitHub Pages serves 404.html for unknown paths, so deep links like /p/<name> load the app.
       - run: cp apps/web/dist/index.html apps/web/dist/404.html
       - uses: actions/upload-pages-artifact@v3
@@ -41,3 +53,15 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  # only the newest asset cache is ever restored: drop the others so they do not crowd out the npm cache (own job: the build runs
+  # third-party code and does not need to manage caches)
+  prune-asset-caches:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache list -R "$GITHUB_REPOSITORY" --key pages-assets- --ref refs/heads/main --limit 100 --json id,createdAt --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"

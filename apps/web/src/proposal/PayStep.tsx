@@ -11,6 +11,7 @@ import { useForum } from '../app/forum.tsx';
 import { useAuth } from '../auth/context.tsx';
 import { Qr } from '../auth/Qr.tsx';
 import { errText } from '../lib/format.ts';
+import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { CopyButton } from '../ui/vote/common.tsx';
 import { backupFile, backupMilestone, canUnlock, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
@@ -314,6 +315,7 @@ function BrowserPay({ draft, commit, services }: PayProps) {
   const [view, setView] = useState<CollateralFundingView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [stale, setStale] = useState(false);
   const commitRef = useRef(commit);
   commitRef.current = commit;
   const network = services.network;
@@ -360,7 +362,12 @@ function BrowserPay({ draft, commit, services }: PayProps) {
       .then(({ txid }) => {
         if (!ac.signal.aborted) commitRef.current((d) => ({ ...d, payment: { ...d.payment!, txid } }));
       })
-      .catch((e) => !ac.signal.aborted && setError(errText(e)))
+      .catch((e) => {
+        if (ac.signal.aborted) return;
+        // a tab older than the current deploy: retrying fetches the same missing code, only a reload helps
+        setStale(isStaleChunkError(e));
+        setError(isStaleChunkError(e) ? STALE_TEXT : errText(e));
+      })
       .finally(() => wipe(key.privateKey));
     return () => ac.abort();
     // the record changes on every save; the run is keyed by its address (and an explicit retry)
@@ -420,8 +427,13 @@ function BrowserPay({ draft, commit, services }: PayProps) {
     };
     return (
       <div className="pw-form">
+        <p data-testid="p-pay-how">
+          Next you get a one-time payment address and a QR code. Scan it with DashPay or any Dash wallet on your phone, or copy the address, and send the total above.
+        </p>
         <div className="pw-field">
-          <label htmlFor="p-refund">Send what is left over to</label>
+          <label htmlFor="p-refund">
+            Your change comes back to <span className="muted">(this is not where you pay)</span>
+          </label>
           <input id="p-refund" data-testid="p-refund" value={value} spellCheck={false} autoComplete="off" onChange={(e) => setRefund(e.target.value)} />
           {refundOk ? (
             <p className="muted small">{value === signer.refund ? `Default: ${signer.refundLabel}.` : 'Your address.'} Anything above the fee comes back here in the same transaction.</p>
@@ -432,13 +444,13 @@ function BrowserPay({ draft, commit, services }: PayProps) {
         {error && <p className="error">{error}</p>}
         <div className="form-actions">
           <button type="button" className="btn btn-primary" disabled={!refundOk} onClick={start} data-testid="p-pay-start">
-            Show the payment address
+            Show the payment address and QR code
           </button>
         </div>
       </div>
     );
   }
-  return <Deposit draft={draft} view={view} error={error} retry={() => setAttempt((a) => a + 1)} services={services} />;
+  return <Deposit draft={draft} view={view} error={error} stale={stale} retry={() => setAttempt((a) => a + 1)} services={services} />;
 }
 
 const STEPS: Array<{ id: string; label: string }> = [
@@ -447,7 +459,8 @@ const STEPS: Array<{ id: string; label: string }> = [
   { id: 'broadcast', label: 'Fee transaction sent to the network' },
 ];
 
-function Deposit({ draft, view, error, retry, services }: { draft: ProposalDraft; view: CollateralFundingView | null; error: string | null; retry(): void; services: WizardServices }) {
+function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; error: string | null; stale: boolean; retry(): void; services: WizardServices }) {
+  const { draft, view, error, stale, retry, services } = p;
   const f = draft.payment!.funding!;
   const unit = feeUnit(services.network);
   const fmt = (d: bigint) => `${duffsToDash(d)} ${unit}`;
@@ -455,7 +468,8 @@ function Deposit({ draft, view, error, retry, services }: { draft: ProposalDraft
   if (!view && !error) {
     return (
       <p className="muted" data-testid="p-pay-connecting">
-        <span className="spinner" aria-hidden="true" /> Connecting to the Dash network…
+        <span className="spinner" aria-hidden="true" /> Getting your payment address… It appears once this page is watching the Dash network for your payment, so the payment
+        is seen within seconds.
       </p>
     );
   }
@@ -463,44 +477,47 @@ function Deposit({ draft, view, error, retry, services }: { draft: ProposalDraft
   return (
     <div className="funding" aria-live="polite" data-testid="p-deposit" data-state={view?.state ?? f.state}>
       {view && view.state === 'awaiting-deposit' && (
-        <div className="deposit">
-          <Qr text={view.uri} label={`Dash payment request to ${view.address}`} />
-          <div className="deposit-text">
-            {seen > 0n && view.remainingDuffs > 0n ? (
-              <p data-testid="p-underpaid">
-                Received <b>{fmt(seen)}</b>, still need <b>{fmt(view.remainingDuffs)}</b>. Send the rest to the same address.
+        <div className="pw-deposit" data-testid="p-deposit-pay">
+          {/* what to send first, then where (QR and address together), then the fine print; the change address last, never next to the pay-to one */}
+          {seen > 0n && view.remainingDuffs > 0n ? (
+            <p className="pw-deposit-lead" data-testid="p-underpaid">
+              Received <b>{fmt(seen)}</b>, still need <b>{fmt(view.remainingDuffs)}</b>. Send the rest to the same one-time address.
+            </p>
+          ) : seen > 0n ? (
+            <p className="pw-deposit-lead">
+              Received <b>{fmt(seen)}</b>: enough. Waiting for InstantSend or a block.
+            </p>
+          ) : (
+            <p className="pw-deposit-lead" data-testid="p-deposit-lead">
+              Send <b data-testid="p-deposit-amount">{fmt(view.remainingDuffs)}</b> to this one-time address
+            </p>
+          )}
+          <div className="deposit">
+            <Qr text={view.uri} label={`Dash payment request to ${view.address}`} />
+            <div className="deposit-addr">
+              <p className="address" data-testid="p-deposit-address">
+                {view.address}
               </p>
-            ) : seen > 0n ? (
-              <p>
-                Received <b>{fmt(seen)}</b>: enough. Waiting for InstantSend or a block.
-              </p>
-            ) : (
-              <p>
-                Send <b data-testid="p-deposit-amount">{fmt(view.remainingDuffs)}</b> to this one-time address. Any extra comes back to {f.refundAddress}.
-              </p>
-            )}
-            <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
+              <div className="form-actions">
+                <button type="button" className="btn btn-s" onClick={() => navigator.clipboard?.writeText(view.address)}>
+                  Copy address
+                </button>
+                <a className="btn btn-s" href={view.uri}>
+                  Open in wallet
+                </a>
+                {services.simulatePayment && (
+                  <button type="button" className="btn btn-s btn-primary" onClick={services.simulatePayment} data-testid="p-demo-pay">
+                    Simulate the payment (demo)
+                  </button>
+                )}
+              </div>
+              <p className="muted small">Scan the QR code with DashPay or any Dash wallet, or copy the address.</p>
+            </div>
           </div>
-        </div>
-      )}
-      {view && view.state === 'awaiting-deposit' && (
-        <div className="deposit-addr">
-          <p className="address" data-testid="p-deposit-address">
-            {view.address}
+          <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
+          <p className="muted small pw-change-note" data-testid="p-change-note">
+            Any extra comes back to: <span className="break">{f.refundAddress}</span>
           </p>
-          <div className="form-actions">
-            <button type="button" className="btn btn-s" onClick={() => navigator.clipboard?.writeText(view.address)}>
-              Copy address
-            </button>
-            <a className="btn btn-s" href={view.uri}>
-              Open in wallet
-            </a>
-            {services.simulatePayment && (
-              <button type="button" className="btn btn-s btn-primary" onClick={services.simulatePayment} data-testid="p-demo-pay">
-                Simulate the payment (demo)
-              </button>
-            )}
-          </div>
         </div>
       )}
       <ol className="fund-steps">
@@ -524,12 +541,31 @@ function Deposit({ draft, view, error, retry, services }: { draft: ProposalDraft
         </p>
       )}
       {error && (
-        <div className="auth-error" role="alert">
+        <div className="auth-error" role="alert" data-testid="p-pay-error">
           <p>{error}</p>
-          <p className="muted small">Progress is saved. Trying again continues where it stopped; the fee is never paid twice.</p>
-          <button type="button" className="btn" onClick={retry}>
-            Try again
-          </button>
+          {!view && (
+            <p className="small">
+              The payment address and QR code appear once this page is watching the Dash network for your payment.
+              {f.state === 'awaiting-deposit' && !f.deposits.length && !f.tx
+                ? ' Nothing has been paid from this page. If you sent money to this address in an earlier visit, it is found as soon as the page reconnects.'
+                : ' Your payment was already recorded and is picked up again as soon as the page reconnects.'}
+            </p>
+          )}
+          <p className="muted small">
+            {stale
+              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked). If govhub was not updated, a network problem can look the same: try again.'
+              : 'Progress is saved. Trying again continues where it stopped; the fee is never paid twice.'}
+          </p>
+          <div className="form-actions">
+            {stale && (
+              <button type="button" className="btn" onClick={reloadNow} data-testid="p-pay-reload">
+                Reload
+              </button>
+            )}
+            <button type="button" className={stale ? 'btn btn-quiet' : 'btn'} onClick={retry} data-testid="p-pay-retry">
+              Try again
+            </button>
+          </div>
         </div>
       )}
       <details className="pw-details">

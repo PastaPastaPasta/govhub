@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { retryLazy } from '../lib/retryLazy.tsx';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { configParamUrl, DAMAGED_CONFIG, fetchConfig, PROFILES, readInlineConfig, registryDiff, registryRows, saveErrorText, type Registry } from '../config/registry.ts';
 import { useAuth } from '../auth/context.tsx';
@@ -7,9 +8,12 @@ import { ChainShield } from '../ui/trust/ChainShield.tsx';
 import { useApp } from './context.tsx';
 import { PRIVACY_DOC_URL } from '../pages/AboutPage.tsx';
 import { WALLET_SESSION_ENDED_TEXT } from '../session/keyDisabled.ts';
+import { useForum } from './forum.tsx';
+import { reloadNow, useStaleChunk } from '../lib/staleChunk.ts';
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
 
 // The sign-in sheet (BIP39 wordlist, BIP32, HPKE, tx building) loads when it is first opened.
-const AuthSheet = lazy(() => import('../auth/AuthSheet.tsx').then((m) => ({ default: m.AuthSheet })));
+const AuthSheet = retryLazy(() => import('../auth/AuthSheet.tsx').then((m) => ({ default: m.AuthSheet })));
 
 function LazyAuthSheet() {
   const { sheet } = useAuth();
@@ -17,9 +21,11 @@ function LazyAuthSheet() {
   const [loaded, setLoaded] = useState(false);
   if (sheet && !loaded) setLoaded(true);
   return loaded ? (
-    <Suspense fallback={null}>
-      <AuthSheet />
-    </Suspense>
+    <ErrorBoundary what="sign-in panel">
+      <Suspense fallback={null}>
+        <AuthSheet />
+      </Suspense>
+    </ErrorBoundary>
   ) : null;
 }
 
@@ -230,6 +236,25 @@ export function WalletSessionEnded() {
   );
 }
 
+/** A deploy happened while this tab was open and its code is gone: reload (a signed-out tab already reloaded by itself). */
+function StaleBanner() {
+  const signedIn = !!useForum().session;
+  if (!useStaleChunk()) return null;
+  return (
+    <div className="banner banner-empty" role="alert" data-testid="stale-banner">
+      <p className="banner-text">
+        <b>govhub was updated.</b> Reload to continue. Your proposals in progress and payments are saved in this browser
+        {signedIn ? '; you may need to sign in again.' : '.'}
+      </p>
+      <div className="banner-actions">
+        <button type="button" className="btn btn-primary btn-s" onClick={reloadNow} data-testid="stale-reload">
+          Reload
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ModeBanner() {
   const { mode, setMode, source, gov, registry, switchProfile, reload } = useApp();
   if (mode === 'fixtures') {
@@ -339,8 +364,11 @@ export function Layout() {
       <ConfigOffer />
       <SettingsProblem />
       <ModeBanner />
+      <StaleBanner />
       <main id="main" className="main">
-        <Outlet />
+        <ErrorBoundary what="page" resetKey={loc.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
       <footer className="footer">
         <div className="footer-inner">

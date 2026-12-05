@@ -4,9 +4,10 @@
 // sign-in sheet, top-ups and passkeys). The signing key lives in memory only, shared with this browser's other open govhub tabs
 // (session/tabShare.ts), and so is the masternode keyring's lock; keeping it across browser restarts is opt-in and goes through the
 // passkey vault, never plain storage.
+import { markStaleBusy } from '../lib/staleChunk.ts';
 import { storageFundingStore, type FundingStore, type Network, type PlatformPort, type Session } from '@govhub/auth';
 import { updatePasskeyUser, userHandleFor } from '@govhub/auth/webauthn';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react';
 import { useApp } from '../app/context.tsx';
 import { appConnectEnabled, appConnectOverride } from '../config/registry.ts';
 import { useForum } from '../app/forum.tsx';
@@ -88,7 +89,13 @@ const SHARE_TABS = import.meta.env.BASE_URL === '/';
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { registry, mode } = useApp();
   const forum = useForum();
-  const [sheet, setSheet] = useState<SheetView | null>(null);
+  const [sheet, setSheetState] = useState<SheetView | null>(null);
+  // an open sheet may hold a new recovery phrase or a pairing: marked the moment it opens, so a stale chunk never reloads it away
+  const setSheet = useCallback((v: SetStateAction<SheetView | null>) => {
+    if (typeof v !== 'function') markStaleBusy('sheet', v !== null);
+    setSheetState(v);
+  }, []);
+  useEffect(() => markStaleBusy('sheet', sheet !== null), [sheet]);
   const [restoring, setRestoring] = useState(false);
   const [walletEnded, setWalletEnded] = useState(false);
   const [override] = useState(() => appConnectOverride());
