@@ -157,7 +157,7 @@ describe('a wallet session', () => {
     expect(isWalletSession(app)).toBe(true);
     expect(isWalletSession(appSessionFromAuth({ ...s, source: 'seed' } as never, async () => ({}) as never))).toBe(false);
     expect(isWalletSession(null)).toBe(false);
-    await expect(app.signAndBroadcastDocument({ action: 'create', contractId: 'BqszMpFvXm11jWeUYRqQu2yREZi7EzgkFfDKZR9dqamq', type: 'mnBadge', data: {} })).rejects.toThrow(/can only write govhub comments/);
+    await expect(app.signAndBroadcastDocument({ action: 'create', contractId: 'BqszMpFvXm11jWeUYRqQu2yREZi7EzgkFfDKZR9dqamq', type: 'mnBadge', data: {} })).rejects.toThrow(/can only write Governance comments/);
     expect(writeDocument).not.toHaveBeenCalled();
     await app.signAndBroadcastDocument({ action: 'create', contractId: forum, type: 'comment', data: {} });
     expect(writeDocument).toHaveBeenCalledOnce();
