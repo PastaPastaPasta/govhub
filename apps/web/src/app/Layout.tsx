@@ -9,7 +9,7 @@ import { useApp } from './context.tsx';
 import { PRIVACY_DOC_URL } from '../pages/AboutPage.tsx';
 import { WALLET_SESSION_ENDED_TEXT } from '../session/keyDisabled.ts';
 import { useForum } from './forum.tsx';
-import { reloadNow, setStaleBusy, useStaleChunk } from '../lib/staleChunk.ts';
+import { reloadNow, useStaleChunk } from '../lib/staleChunk.ts';
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
 
 // The sign-in sheet (BIP39 wordlist, BIP32, HPKE, tx building) loads when it is first opened.
@@ -239,10 +239,6 @@ export function WalletSessionEnded() {
 /** A deploy happened while this tab was open and its code is gone: reload (a signed-out tab already reloaded by itself). */
 function StaleBanner() {
   const signedIn = !!useForum().session;
-  // an open sign-in sheet may hold a new recovery phrase or a pairing in memory: a reload would lose it too
-  const busy = signedIn || !!useAuth().sheet;
-  // published while rendering, before any effect: a stale chunk reported in the same tick as a sign-in must already see it
-  setStaleBusy(busy);
   if (!useStaleChunk()) return null;
   return (
     <div className="banner banner-empty" role="alert" data-testid="stale-banner">

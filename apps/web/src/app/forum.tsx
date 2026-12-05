@@ -1,5 +1,6 @@
 // Social state shared by every page: the forum data source, the signed-in Session (and its balance), and the
 // moderation lists the reader subscribes to, merged into one hide index.
+import { markStaleBusy } from '../lib/staleChunk.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildHideIndex, EMPTY_HIDE_INDEX, type BlockList, type DocumentOp, type DocumentResult, type HideIndex, type Profile } from '@govhub/forum';
 import { createForum, fixtureForum, type ForumSource } from '../data/forum.ts';
@@ -68,6 +69,8 @@ export function ForumProvider({ children }: { children: ReactNode }) {
     if (old === next) return;
     endSession(next?.identityId ?? null);
     sessionRef.current = next;
+    // before React renders: a stale chunk reported in the same tick must not reload (and sign out) this session
+    markStaleBusy('session', !!next);
     old?.close();
     setSessionState(next);
   }, []);

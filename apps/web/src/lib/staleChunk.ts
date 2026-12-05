@@ -33,14 +33,16 @@ export async function chunkIsGone(e: unknown, fetcher: typeof fetch = fetch, onl
   }
 }
 
-let busy = false;
+/** What a reload would lose right now, marked by its owner the moment it starts or ends (not after a render). */
+const busy = new Set<string>();
 let reloading = false;
 let stale = false;
 const subs = new Set<() => void>();
 
-/** Kept up to date by the layout: whether reloading now would lose something held in memory (a sign-in, an open sign-in sheet). */
-export function setStaleBusy(v: boolean): void {
-  busy = v;
+/** `what` (a sign-in, an open sign-in sheet) holds something in memory a reload would lose, or no longer does. */
+export function markStaleBusy(what: string, v: boolean): void {
+  if (v) busy.add(what);
+  else busy.delete(what);
 }
 
 /** Reloads unless this tab already reloaded for a stale chunk within the last minute. False: it did, or storage is blocked. */
@@ -70,7 +72,7 @@ export function reloadNow(): void {
 /** A stale chunk was seen: reload by itself when nothing would be lost, else show the reload notice. */
 export function staleChunkSeen(): void {
   if (reloading) return;
-  if (!busy && reloadOnce()) {
+  if (!busy.size && reloadOnce()) {
     reloading = true;
     return;
   }

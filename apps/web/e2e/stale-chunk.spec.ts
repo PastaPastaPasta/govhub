@@ -62,5 +62,21 @@ test.describe('stale code chunks after a deploy', () => {
     await page.getByTestId('page-error').getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('p-signed-out')).toBeVisible();
   });
+
+  test('signed out with the sign-in sheet open: a URL-less (Safari) stale error in the same tick does not reload', async ({ page }) => {
+    await gotoFixtures(page, '/');
+    let loads = 0;
+    page.on('load', () => loads++);
+    // open the sheet and report the stale chunk in the same task, before React has rendered the open sheet
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid=session-button]') as HTMLElement).click();
+      const e = new Event('vite:preloadError', { cancelable: true }) as Event & { payload?: unknown };
+      e.payload = new TypeError('Importing a module script failed.');
+      window.dispatchEvent(e);
+    });
+    await expect(page.getByTestId('stale-banner')).toHaveCount(1);
+    await page.waitForTimeout(1500);
+    expect(loads).toBe(0);
+  });
 });
 
