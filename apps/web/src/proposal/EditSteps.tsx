@@ -12,6 +12,7 @@ import { formatDate, formatDateTime, formatInt } from '../lib/format.ts';
 import { dashUnit } from '../lib/unit.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { ProvGlyph } from '../ui/Provenance.tsx';
+import { CopyButton } from '../ui/vote/common.tsx';
 import type { Provenance } from '../data/types.ts';
 import { feeUnit, paymentCounts, paymentTotalText, type DraftInputs, type DraftLock, type ProposalDraft } from './draft.ts';
 
@@ -318,6 +319,7 @@ export function PaymentsStep({ draft, plan, setInputs, setStep }: EditProps) {
 export function ReviewStep({ draft, plan, setStep, lock }: EditProps) {
   const { source } = useApp();
   const [error, setError] = useState<string | null>(null);
+  const [dataOpen, setDataOpen] = useState(false);
   const c = plan.check;
   const s = plan.schedule;
   const blocking = stepErrors(plan, 2);
@@ -386,14 +388,40 @@ export function ReviewStep({ draft, plan, setStep, lock }: EditProps) {
           ))}
         </ul>
       )}
-      <details className="pw-details">
-        <summary>Details: the exact data</summary>
-        <p className="small muted">
-          Dash Core checks and hashes exactly these bytes (keys in alphabetical order, no spaces). Start {s ? formatDateTime(s.startEpoch) : '–'}, end {s ? formatDateTime(s.endEpoch) : '–'}: halfway
-          between the superblocks, the way Dash Core's own proposal dialog sets them.
-        </p>
-        <pre className="pw-code" data-testid="p-json">{json}</pre>
-      </details>
+      {json && (
+        <details className="pw-ref" data-testid="p-data-details" onToggle={(e) => setDataOpen(e.currentTarget.open)}>
+          <summary>
+            <span className="pw-ref-l">{dataOpen ? 'Hide' : 'Show'} the proposal data Dash Core checks</span>
+            <span className="pw-ref-sub">Advanced · for reference only, nothing to fill in</span>
+          </summary>
+          <div className="pw-ref-body">
+            <div className="pw-data-help small">
+              <p>
+                This is the proposal above (name, payment address, amount, dates and link) written as the one line of data Dash Core checks. The fee pays for exactly these
+                bytes.
+              </p>
+              <ul>
+                <li>
+                  <b>You don't need to copy or keep it.</b> govhub sends it to the network for you, and the backup file you save in the next step contains it (in hex).
+                </li>
+                <li>It's shown so you, or anyone you ask, can check exactly what will be submitted.</li>
+                <li>
+                  Paying with your own Dash Core? The next step gives you the command that pays the fee (<code>gobject prepare</code>) with this data already in it, and the
+                  last step gives the <code>gobject submit</code> command if you want to submit it yourself.
+                </li>
+              </ul>
+            </div>
+            <pre className="pw-code" data-testid="p-json">{json}</pre>
+            <p className="vwin-copy small">
+              Copy <CopyButton text={json} label="Copy the proposal data" />
+            </p>
+            <p className="small muted pw-ref-expert">
+              For experts: keys in alphabetical order, no spaces; the command carries the same bytes in hex. Start {s ? formatDateTime(s.startEpoch) : '–'}, end{' '}
+              {s ? formatDateTime(s.endEpoch) : '–'}: halfway between the superblocks, the way Dash Core's own proposal dialog sets them.
+            </p>
+          </div>
+        </details>
+      )}
       <p className="notice-box small">
         Next, the proposal is fixed: the fee pays for these exact details and this moment's timestamp. Changing anything afterwards needs a new {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {dashUnit()} fee.
       </p>
