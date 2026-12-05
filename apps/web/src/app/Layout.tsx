@@ -241,7 +241,8 @@ function StaleBanner() {
   const signedIn = !!useForum().session;
   // an open sign-in sheet may hold a new recovery phrase or a pairing in memory: a reload would lose it too
   const busy = signedIn || !!useAuth().sheet;
-  useEffect(() => setStaleBusy(busy), [busy]);
+  // published while rendering, before any effect: a stale chunk reported in the same tick as a sign-in must already see it
+  setStaleBusy(busy);
   if (!useStaleChunk()) return null;
   return (
     <div className="banner banner-empty" role="alert" data-testid="stale-banner">
