@@ -19,7 +19,7 @@ test.describe('stale code chunks after a deploy', () => {
     page.on('load', () => loads++);
     await goCreateInApp(page);
     // reloaded once by itself (still /create, still missing), then the plain message instead of a loop
-    await expect(page.getByTestId('page-error')).toContainText('This page is out of date: govhub was updated while it was open.');
+    await expect(page.getByTestId('page-error')).toContainText('This page is out of date: Governance was updated while it was open.');
     await expect.poll(() => loads).toBe(1);
     await page.waitForTimeout(1500);
     expect(loads).toBe(1);
@@ -39,7 +39,7 @@ test.describe('stale code chunks after a deploy', () => {
     let loads = 0;
     page.on('load', () => loads++);
     await goCreateInApp(page);
-    await expect(page.getByTestId('stale-banner')).toContainText('govhub was updated.');
+    await expect(page.getByTestId('stale-banner')).toContainText('Governance was updated.');
     await expect(page.getByTestId('stale-banner')).toContainText('you may need to sign in again');
     await expect(page.getByTestId('page-error')).toContainText('Reload the page to continue');
     await page.waitForTimeout(1500);

@@ -35,7 +35,7 @@ export class ErrorBoundary extends Component<Props, { error: unknown; key: strin
       return (
         <div className="stale-box dh-notice dh-notice--warn" role="alert" data-testid={`${this.props.what.replace(/\W+/g, '-')}-error`}>
           <p>{STALE_TEXT}</p>
-          <p className="small muted">A network problem can look the same: if govhub was not updated, try again instead.</p>
+          <p className="small muted">A network problem can look the same: if Governance was not updated, try again instead.</p>
           <div className="form-actions">
             <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={reloadNow}>
               Reload
