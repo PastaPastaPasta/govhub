@@ -388,40 +388,40 @@ export function ReviewStep({ draft, plan, setStep, lock }: EditProps) {
           ))}
         </ul>
       )}
-      <details className="pw-ref" data-testid="p-data-details" onToggle={(e) => setDataOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>
-          <span className="pw-ref-l">{dataOpen ? 'Hide' : 'Show'} the proposal data Dash Core checks</span>
-          <span className="pw-ref-sub">Advanced · read-only, nothing to enter or copy</span>
-        </summary>
-        <div className="pw-ref-body">
-          <div className="pw-data-help small">
-            <p>
-              This is the proposal above (name, payment address, amount, dates and link) written as the one line of data Dash Core checks. The fee pays for exactly these
-              bytes.
-            </p>
-            <ul>
-              <li>
-                <b>You don't need to copy or keep it.</b> govhub sends it to the network for you, and the backup file you save in the next step contains it.
-              </li>
-              <li>It's shown so you, or anyone you ask, can check exactly what will be submitted.</li>
-              <li>
-                Submitting with your own Dash Core instead? The next step gives you the complete command to paste into its console (<code>gobject prepare</code>), with this data
-                already in it.
-              </li>
-            </ul>
-          </div>
-          <pre className="pw-code" data-testid="p-json">{json}</pre>
-          {json && (
-            <span className="vwin-copy small">
+      {json && (
+        <details className="pw-ref" data-testid="p-data-details" onToggle={(e) => setDataOpen(e.currentTarget.open)}>
+          <summary>
+            <span className="pw-ref-l">{dataOpen ? 'Hide' : 'Show'} the proposal data Dash Core checks</span>
+            <span className="pw-ref-sub">Advanced · for reference only, nothing to fill in</span>
+          </summary>
+          <div className="pw-ref-body">
+            <div className="pw-data-help small">
+              <p>
+                This is the proposal above (name, payment address, amount, dates and link) written as the one line of data Dash Core checks. The fee pays for exactly these
+                bytes.
+              </p>
+              <ul>
+                <li>
+                  <b>You don't need to copy or keep it.</b> govhub sends it to the network for you, and the backup file you save in the next step contains it (in hex).
+                </li>
+                <li>It's shown so you, or anyone you ask, can check exactly what will be submitted.</li>
+                <li>
+                  Paying with your own Dash Core? The next step gives you the command that pays the fee (<code>gobject prepare</code>) with this data already in it, and the
+                  last step gives the <code>gobject submit</code> command if you want to submit it yourself.
+                </li>
+              </ul>
+            </div>
+            <pre className="pw-code" data-testid="p-json">{json}</pre>
+            <p className="vwin-copy small">
               Copy <CopyButton text={json} label="Copy the proposal data" />
-            </span>
-          )}
-          <p className="small muted">
-            For experts: keys in alphabetical order, no spaces; the command carries the same bytes in hex. Start {s ? formatDateTime(s.startEpoch) : '–'}, end{' '}
-            {s ? formatDateTime(s.endEpoch) : '–'}: halfway between the superblocks, the way Dash Core's own proposal dialog sets them.
-          </p>
-        </div>
-      </details>
+            </p>
+            <p className="small muted pw-ref-expert">
+              For experts: keys in alphabetical order, no spaces; the command carries the same bytes in hex. Start {s ? formatDateTime(s.startEpoch) : '–'}, end{' '}
+              {s ? formatDateTime(s.endEpoch) : '–'}: halfway between the superblocks, the way Dash Core's own proposal dialog sets them.
+            </p>
+          </div>
+        </details>
+      )}
       <p className="notice-box small">
         Next, the proposal is fixed: the fee pays for these exact details and this moment's timestamp. Changing anything afterwards needs a new {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {dashUnit()} fee.
       </p>

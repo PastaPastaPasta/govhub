@@ -80,7 +80,8 @@ test.describe('create a proposal (fixtures)', () => {
     await expect(page.getByTestId('p-core-ok')).toContainText("Passes Dash Core's proposal checks");
     // the data box says what it is and that nothing needs copying, before it is opened
     const data = page.getByTestId('p-data-details');
-    await expect(data.locator('summary')).toHaveText('Show the proposal data Dash Core checksAdvanced · read-only, nothing to enter or copy');
+    await expect(data.locator('.pw-ref-l')).toHaveText('Show the proposal data Dash Core checks');
+    await expect(data.locator('.pw-ref-sub')).toHaveText('Advanced · for reference only, nothing to fill in');
     await data.locator('summary').click();
     await expect(data.locator('summary')).toContainText('Hide the proposal data');
     await expect(data).toContainText("You don't need to copy or keep it.");

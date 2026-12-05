@@ -327,6 +327,12 @@
   background: var(--sunk);
   border-radius: var(--radius-l);
 }
+.pw-ref-body .vwin-copy {
+  margin: 0;
+}
+.pw-ref-expert {
+  margin: var(--s-3) 0 0;
+}
 .pw-ref-body .pw-code {
   background: var(--surface);
 }
