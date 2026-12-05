@@ -114,7 +114,7 @@ function useIdentityNames(id: string | null) {
  * Who owns the proposal: the verified owner's name and how they proved it, or "Unclaimed proposal". An identity the proposal URL
  * names but that has not accepted is shown as named by the creator, never as the verified owner (naming is not consent).
  */
-export function OwnerValue({ p, own }: { p: Proposal; own: Ownership }) {
+export function OwnerValue({ own }: { own: Ownership }) {
   const { moderation } = useForum();
   const o = own.verdict?.owner ?? null;
   const n = own.verdict?.named;
@@ -143,11 +143,8 @@ export function OwnerValue({ p, own }: { p: Proposal; own: Ownership }) {
   if (own.loading || !o) {
     return (
       <span className="owner-value owner-none" data-testid="owner-none">
-        <span>{own.loading ? 'Checking who owns it…' : 'Unclaimed proposal'}</span>
+        <span title={own.loading ? undefined : 'Nobody has proved on Governance that they own this proposal (by signing with its collateral or its URL). The owner can claim it.'}>{own.loading ? 'Checking who owns it…' : 'No verified owner yet'}</span>
         {namedNote}
-        <span className="muted small">
-          pays <span className="mono-ish break" title={p.paymentAddress}>{shortAddress(p.paymentAddress)}</span>
-        </span>
       </span>
     );
   }
@@ -242,7 +239,7 @@ export function ClaimPanel({ p, own, collateral, describe = false }: { p: Propos
 
   return (
     // arriving to write the description: the claim is the step before it, so it starts open
-    <details className="claim-panel" data-testid="claim-panel" open={describe || undefined}>
+    <details className="claim-panel dh-disclosure" data-testid="claim-panel" open={describe || undefined}>
       <summary>{o ? 'Claim this proposal (a stronger claim outranks the current one)' : 'Are you the proposal owner? Claim ownership to write the description'}</summary>
       <div className="claim-body">
         <p className="small">
@@ -253,7 +250,7 @@ export function ClaimPanel({ p, own, collateral, describe = false }: { p: Propos
         </p>
         {!session ? (
           <p>
-            <button type="button" className="btn" onClick={openSignIn}>
+            <button type="button" className="btn dh-btn" onClick={openSignIn}>
               Sign in to claim
             </button>
           </p>
@@ -261,17 +258,17 @@ export function ClaimPanel({ p, own, collateral, describe = false }: { p: Propos
           <form className="form claim-form" onSubmit={submit}>
             <fieldset>
               <legend>1. Choose the key that signs</legend>
-              <label className="check">
+              <label className="check dh-check">
                 <input type="radio" name="claim-method" checked={method === 2} disabled={!payP2pkh} onChange={() => setMethod(2)} /> Payment address{' '}
                 <span className="mono-ish break">{p.paymentAddress}</span>
                 {!payP2pkh && <span className="muted small"> (not a P2PKH address on {network}: it cannot sign messages)</span>}
               </label>
-              <label className="check">
+              <label className="check dh-check">
                 <input type="radio" name="claim-method" checked={method === 3} disabled={inputAddrs.length === 0} onChange={() => setMethod(3)} /> A collateral input key{' '}
                 {inputAddrs.length === 0 ? (
                   <span className="muted small">(available once the collateral check above has verified the transaction)</span>
                 ) : (
-                  <select value={address} onChange={(e) => setInputAddr(e.target.value)} disabled={method !== 3} aria-label="Collateral input address">
+                  <select className="dh-select" value={address} onChange={(e) => setInputAddr(e.target.value)} disabled={method !== 3} aria-label="Collateral input address">
                     {inputAddrs.map((a) => (
                       <option key={a}>{a}</option>
                     ))}
@@ -296,9 +293,9 @@ export function ClaimPanel({ p, own, collateral, describe = false }: { p: Propos
             </fieldset>
             <fieldset>
               <legend>3. Paste the signature</legend>
-              <label>
+              <label className="dh-field__label">
                 Signature (base64, as Dash Core prints it)
-                <textarea rows={2} className="code" value={sig} onChange={(e) => setSig(e.target.value)} spellCheck={false} />
+                <textarea rows={2} className="code dh-textarea" value={sig} onChange={(e) => setSig(e.target.value)} spellCheck={false} />
               </label>
               {sig.trim() && (
                 <p className={sigOk ? 'notice' : 'error'} data-testid="claim-sig-status">
@@ -310,15 +307,15 @@ export function ClaimPanel({ p, own, collateral, describe = false }: { p: Propos
               </p>
               {poor && <LowBalance what="the claim" balance={balance} needed={COSTS.claim} />}
               {warning && (
-                <div className="notice-warn small" role="alert" data-testid="claim-warning">
+                <div className="notice-warn dh-notice dh-notice--warn small" role="alert" data-testid="claim-warning">
                   <p>{warning}</p>
-                  <label className="check">
+                  <label className="check dh-check">
                     <input type="checkbox" checked={anyway} onChange={(e) => setAckFor(e.target.checked ? warning : null)} data-testid="claim-anyway" /> I understand; publish it anyway
                   </label>
                 </div>
               )}
               <div className="form-actions">
-                <button type="submit" className="btn btn-primary" disabled={!sigOk || busy || blocked}>
+                <button type="submit" className="btn dh-btn btn-primary dh-btn--primary" disabled={!sigOk || busy || blocked}>
                   {busy ? 'Publishing…' : 'Publish claim'}
                 </button>
               </div>
@@ -365,7 +362,7 @@ function AcceptNaming({ p, own, poor, focus = false }: { p: Proposal; own: Owner
       </p>
       {poor && <LowBalance what="the claim" balance={balance} needed={COSTS.claim} />}
       <p className="form-actions">
-        <button type="button" ref={buttonRef} className="btn btn-primary" disabled={busy || poor || done} onClick={accept} data-testid="accept-naming-button">
+        <button type="button" ref={buttonRef} className="btn dh-btn btn-primary dh-btn--primary" disabled={busy || poor || done} onClick={accept} data-testid="accept-naming-button">
           {busy ? 'Accepting…' : done ? 'Accepted. Checking it…' : 'Accept ownership'}
         </button>
       </p>
@@ -436,7 +433,7 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
       <section className="owner-post" data-testid="owner-post">
         <p className="muted small">
           The owner's description is hidden: on {reasons.map((r) => r.list).join(', ')}.{' '}
-          <button type="button" className="linkish" onClick={() => setReveal(true)}>
+          <button type="button" className="linkish dh-btn dh-btn--link" onClick={() => setReveal(true)}>
             Show it
           </button>
         </p>
@@ -449,7 +446,7 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
       <section className="owner-post" data-testid="owner-post">
         <p className="muted small" data-testid="owner-post-invalid">
           The owner's description failed verification: {s.error}.{' '}
-          <button type="button" className="linkish" onClick={() => setReveal(true)}>
+          <button type="button" className="linkish dh-btn dh-btn--link" onClick={() => setReveal(true)}>
             Show it
           </button>
         </p>
@@ -469,8 +466,8 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
           <h2 id="post-title">{s.post.title}</h2>
           <p className="muted small" data-testid="owner-post-byline">
             {ownerVerified(trustLevel)
-              ? 'Written by the verified proposal owner; stored on Platform. govhub does not check what it says.'
-              : "Written by the identity that claimed this proposal; stored on Platform. The proposal itself isn't fully verified here, and govhub does not check what the description says."}
+              ? 'Written by the verified proposal owner; stored on Platform. Governance does not check what it says.'
+              : "Written by the identity that claimed this proposal; stored on Platform. The proposal itself isn't fully verified here, and Governance does not check what the description says."}
           </p>
           <Markdown text={s.body} />
         </>
@@ -478,7 +475,7 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
       {!s.post && !editing && <h2 id="post-title" className="visually-hidden">Owner's description</h2>}
       {isOwner && !editing && (
         <p>
-          <button type="button" className={s.post ? 'btn' : 'btn btn-primary'} onClick={() => setEditing(true)}>
+          <button type="button" className={s.post ? 'btn dh-btn' : 'btn dh-btn btn-primary dh-btn--primary'} onClick={() => setEditing(true)}>
             {s.post ? 'Edit the description' : 'Write a description for this proposal'}
           </button>
         </p>
@@ -542,13 +539,13 @@ function PostEditor({ govHash, existing, initialBody, onDone }: { govHash: strin
   return (
     <form ref={formRef} className="form post-editor" onSubmit={save} data-testid="post-editor">
       <h2 id="post-title">{existing ? 'Edit the description' : 'Describe your proposal'}</h2>
-      <label>
+      <label className="dh-field__label">
         Title
-        <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required data-testid="post-title" />
+        <input ref={titleRef} className="dh-input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required data-testid="post-title" />
       </label>
-      <label>
+      <label className="dh-field__label">
         Description (markdown)
-        <textarea rows={14} value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea className="dh-textarea" rows={14} value={body} onChange={(e) => setBody(e.target.value)} />
       </label>
       <p className={`small ${packed && 'error' in packed ? 'error' : 'muted'}`} data-testid="post-meta">
         {packed && 'error' in packed
@@ -556,7 +553,7 @@ function PostEditor({ govHash, existing, initialBody, onDone }: { govHash: strin
           : `${formatInt(new TextEncoder().encode(body).length)} bytes, ${formatInt(compressed)} of ${formatInt(POST_MAX_COMPRESSED)} bytes after compression (${packed && 'chunks' in packed ? packed.chunks.length : 0} of 3 fields) · ${costText(cost)} · your balance ${balance === null ? '…' : formatCredits(balance)}`}
       </p>
       {body.trim() && (
-        <details>
+        <details className="dh-disclosure">
           <summary>Preview</summary>
           <div className="composer-preview">
             <Markdown text={body} />
@@ -566,10 +563,10 @@ function PostEditor({ govHash, existing, initialBody, onDone }: { govHash: strin
       {poor && <LowBalance what="this description" balance={balance} needed={cost} />}
       <WriteError error={error} needsTopUp={needsTopUp} />
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={busy || poor || !title.trim() || !packed || !('chunks' in packed)}>
+        <button type="submit" className="btn dh-btn btn-primary dh-btn--primary" disabled={busy || poor || !title.trim() || !packed || !('chunks' in packed)}>
           {busy ? 'Publishing…' : 'Publish description'}
         </button>
-        <button type="button" className="btn btn-quiet" onClick={() => onDone()}>
+        <button type="button" className="btn dh-btn btn-quiet dh-btn--quiet" onClick={() => onDone()}>
           Cancel
         </button>
       </div>

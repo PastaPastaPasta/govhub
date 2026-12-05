@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The proposal page for a lame duck (still on the network, nothing left that can pay it) against a proposal that has payments left.
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Cycle, Proposal, Sourced, Tally } from '../data/types.ts';
 import { formatDate } from '../lib/format.ts';
 import { GOV_PARAMS } from '../lib/governance.ts';
@@ -12,17 +12,7 @@ const DAY = 86400;
 const NOW = Date.UTC(2026, 9, 25) / 1000;
 const prov = { kind: 'proof', source: 'test' } as const;
 
-const hold = vi.hoisted(() => ({
-  tally: null as unknown,
-  report: null as unknown,
-  funded: null as unknown,
-  cycle: null as unknown,
-  keyring: 'open',
-  contentOk: false,
-  collateral: { verdict: null } as unknown,
-  own: { verdict: null, loading: false, error: null } as unknown,
-  post: { state: null, current: false } as unknown,
-}));
+const hold = vi.hoisted(() => ({ tally: null as unknown, report: null as unknown, funded: null as unknown, cycle: null as unknown, keyring: 'open' }));
 vi.mock('../app/context.tsx', () => ({
   useApp: () => ({
     source: { now: () => NOW, bridgeDescriptor: () => null },
@@ -32,41 +22,45 @@ vi.mock('../app/context.tsx', () => ({
   }),
 }));
 vi.mock('../app/forum.tsx', () => ({ useForum: () => ({ session: null }) }));
-vi.mock('../voting/KeyringContext.tsx', () => ({ useKeyring: () => ({ status: hold.keyring }) }));
 vi.mock('../ui/Discussion.tsx', () => ({ Discussion: () => null }));
 vi.mock('../ui/ReadError.tsx', () => ({ ReadError: () => null }));
 vi.mock('../ui/WriteError.tsx', () => ({ WriteError: () => null }));
 vi.mock('../ui/SignIn.tsx', () => ({ openSignIn: () => {} }));
 vi.mock('../ui/trust/TrustBadge.tsx', () => ({ TrustBadge: () => null }));
 vi.mock('../ui/trust/VerificationDrawer.tsx', () => ({ VerificationDrawer: () => null }));
-vi.mock('../ui/VotePanel.tsx', () => ({ OfflineSign: () => null, ProposalVotePanel: () => <div data-testid="vote-panel" /> }));
+vi.mock('../ui/vote/VoteBlock.tsx', () => ({ mnParam: () => null, ProposalVoteBlock: ({ closesIn }: { closesIn: number | null }) => <div data-testid="vote-panel">{closesIn !== null && 'Voting closes in (the block)'}</div> }));
+const owner = vi.hoisted(() => ({ page: null as unknown }));
+vi.mock('../lib/ownerPages.ts', () => ({ useOwnerPage: () => owner.page }));
+// these records stand for ones whose fields match their hash, unless a test says otherwise
+const content = vi.hoisted(() => ({ problem: null as string | null }));
+vi.mock('../verify/checks.ts', async (orig) => ({ ...(await orig<typeof import('../verify/checks.ts')>()), contentFailure: () => content.problem }));
+vi.mock('../ui/trust/store.ts', () => ({ trustScope: () => 'test', useCachedTrust: () => null }));
 vi.mock('../ui/Ownership.tsx', () => ({
   ClaimPanel: () => null,
   OwnerPost: () => null,
   OwnerValue: () => null,
   RejectedClaims: () => null,
-  useOwnership: () => hold.own,
-  useOwnerPost: () => hold.post,
+  useOwnership: () => ({ verdict: null }),
+  useOwnerPost: () => ({ state: null }),
 }));
 vi.mock('../ui/trust/useProposalTrust.ts', () => ({
   useProposalTrust: () => ({
-    aggregate: { level: 'verified', reason: null },
-    collateral: hold.collateral,
+    aggregate: { level: 'verified', reason: null, components: [] },
+    collateral: { verdict: null },
     chain: { report: hold.report, error: null, unavailable: false },
     funded: hold.funded,
   }),
 }));
-vi.mock('../verify/checks.ts', async (orig) => {
-  const real = await orig<typeof import('../verify/checks.ts')>();
-  // the About tests set URLs without re-encoding the data: they take the content check as passed unless they say otherwise
-  return { ...real, contentFailure: (p: Proposal) => (hold.contentOk ? null : real.contentFailure(p)) };
-});
 vi.mock('../ui/hooks.ts', async (orig) => ({
   ...(await orig<typeof import('../ui/hooks.ts')>()),
   useAsync: () => ({ data: new Map([[(hold.tally as Sourced<Tally>).value.govHash, hold.tally]]), loading: false }),
 }));
 
 const { ProposalView } = await import('./ProposalPage.tsx');
+afterEach(() => {
+  owner.page = null;
+  content.problem = null;
+});
 
 const cycle = (estTime: number): Sourced<Cycle> => ({ value: { superblockHeight: 1, budget: 6000e8, allocated: 250e8, votingDeadlineHeight: 0, estTime, validWeighted: 3320, paid: 0 }, prov });
 const proposal = (over: Partial<Proposal>): Sourced<Proposal> => ({
@@ -100,10 +94,10 @@ describe('ProposalView for a lame duck', () => {
     const { el } = await view(pshenmic, { estTime: NOW + 23 * DAY, report: report({ paid: 1, remainingEstimate: 0 }) });
     const status = el.querySelector('[data-testid="lameduck-status"]')!;
     expect(status.textContent).toContain('Paid in full');
-    expect(status.textContent).toContain('1 of 1 payment made. No more payments are possible; it leaves the network on Oct 27, 2026.');
+    expect(status.textContent).toContain('1 of 1 payment made. No more payments are possible; it leaves the network on 27 Oct 2026.');
     const text = el.textContent ?? '';
     expect(text).not.toMatch(/Passing by|next budget is full|In the next budget|Voting closes|Voting for this payout/);
-    expect(el.querySelector('[data-testid="summary"]')!.textContent).toContain('1, 0 more possible');
+    expect(el.querySelector('[data-testid="p-paid"]')!.textContent).toBe('No payments left · 1 paid');
     // votes stay, de-emphasised
     const votes = el.querySelector('[data-testid="p-votes"]')!;
     expect(votes.className).toContain('p-votes-dim');
@@ -139,7 +133,7 @@ describe('ProposalView for a proposal with payments left', () => {
   it('is not a lame duck when the verified chain still counts a payment possible (the page never contradicts its own summary)', async () => {
     const { el } = await view(pshenmic, { estTime: NOW + 23 * DAY, report: report({ paid: 1, remainingEstimate: 1 }) });
     expect(el.querySelector('[data-testid="lameduck-status"]')).toBeNull();
-    expect(el.querySelector('[data-testid="summary"]')!.textContent).toContain('1, 1 more possible');
+    expect(el.querySelector('[data-testid="p-paid"]')!.textContent).toBe('1 more possible · 1 paid');
   });
 
   it('is not a lame duck when the next superblock is flagged to pay it', async () => {
@@ -178,80 +172,78 @@ describe('ProposalView for a proposal that starts paying at a later superblock',
   });
 });
 
-describe('About this proposal without a description posted here', () => {
-  const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
-  const CHECKED = { verdict: { ok: true, steps: [], inputKeys: [] } };
-  const about = async (url: string, o: { contentOk?: boolean; collateral?: unknown; own?: unknown; post?: unknown } = {}) => {
-    hold.contentOk = o.contentOk ?? true;
-    hold.collateral = o.collateral ?? CHECKED;
-    hold.own = o.own ?? { verdict: null, loading: false, error: null };
-    hold.post = o.post ?? { state: null, current: false };
-    try {
-      const { el } = await view(proposal({ url, startEpoch: NOW - 40 * DAY, endEpoch: NOW + 50 * DAY }), { estTime: NOW + 5 * DAY, report: null });
-      return { text: el.querySelector('[data-testid="about-none"]')?.textContent ?? null, el };
-    } finally {
-      hold.contentOk = false;
-      hold.collateral = { verdict: null };
-      hold.own = { verdict: null, loading: false, error: null };
-      hold.post = { state: null, current: false };
-    }
-  };
-  const SELF = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
-  const OUTSIDE = 'https://www.dashcentral.org/p/some-proposal';
+describe('ProposalView reading order', () => {
+  const open = proposal({ startEpoch: NOW - 10 * DAY, endEpoch: NOW + 80 * DAY });
 
-  it('a link back to this page on gov.dashhq.org: says the owner set no description, with no link anywhere', async () => {
-    const { text, el } = await about(SELF);
-    expect(text).toBe('The owner set no description.');
-    expect(el.textContent).not.toContain('their own page');
-    expect(el.querySelector('a.ext')).toBeNull();
-    expect(el.textContent).not.toContain('Website');
+  it('identifies the masternode-list block behind the proposal threshold', async () => {
+    const r = report({ paid: 0, remainingEstimate: 3 });
+    r.threshold.value = 331;
+    r.threshold.validWeighted = 3310;
+    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: r });
+    expect(el.querySelector('[data-testid="p-funds"]')?.textContent).toContain('331 needed (masternode list at block 1)');
+  });
+  it('leads with the ask, full tally and vote entry before the details', async () => {
+    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: null });
+    const summary = el.querySelector('[data-testid="p-decision"]')!;
+    expect(el.querySelector('[data-testid="p-funds"]')!.textContent).toContain('504 net yes of 332 needed (feed estimate)');
+    expect(summary.textContent).toContain('Votes close');
+    expect(el.querySelector('[data-testid="p-next-payout"]')!.textContent).toContain('Next payout');
+    expect(el.querySelector('.p-hero [data-testid="p-chain-name"]')).toBeNull();
+    const funds = el.querySelector('[data-testid="p-funds"]')!;
+    const vote = el.querySelector('[data-testid="vote-panel"]')!;
+    expect(funds.compareDocumentPosition(vote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('[data-testid="p-ask"]')!.textContent).toMatch(/^100 DASH per month × \d+ payments = [\d,]+ DASH$/);
+    const details = el.querySelector('[data-testid="p-details"]')!;
+    expect(details.textContent).toContain('Pays');
+    expect(details.textContent).toContain(`Next payoutaround ${formatDate(NOW + 5 * DAY)}`);
+    expect(funds.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(funds.querySelector('[data-testid="jump-vote"]')).not.toBeNull();
+    expect(funds.querySelector('[data-testid="p-facts"]')).toBeNull();
+    expect(funds.querySelector('[data-testid="p-votes"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="jump-vote"]')!.getAttribute('href')).toBe('#vote');
   });
 
-  it('no link at all: says the owner set no description', async () => {
-    const { text, el } = await about('');
-    expect(text).toBe('The owner set no description.');
-    expect(el.querySelector('a.ext')).toBeNull();
+  it('heads an unclaimed proposal with its name as words and keeps the exact name in the record', async () => {
+    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: null });
+    expect(el.querySelector('[data-testid="p-title"]')!.textContent).toBe('Pshenmic dev dash desktop november 2026');
+    expect(el.querySelector('[data-testid="p-chain-name"]')!.textContent).toBe('pshenmic-dev-dash-desktop-november-2026');
   });
 
-  it('a real outside page: points to it, in About and as the Website', async () => {
-    const { text, el } = await about(OUTSIDE);
-    expect(text).toBe('The owner describes it on their own page: www.dashcentral.org (opens another site)');
-    const links = [...el.querySelectorAll('a.ext')].map((a) => a.getAttribute('href'));
-    expect(links).toEqual([OUTSIDE, OUTSIDE]);
-    expect(el.textContent).toContain('Website');
+  it('has no jump to a vote it no longer shows', async () => {
+    const { el } = await view(proposal({ startEpoch: NOW - 40 * DAY, endEpoch: NOW - DAY }), { estTime: NOW + 5 * DAY, report: null });
+    expect(el.querySelector('[data-testid="jump-vote"]')).toBeNull();
+  });
+});
+
+describe('ProposalView before and without its record', () => {
+  const open = proposal({ startEpoch: NOW - 10 * DAY, endEpoch: NOW + 80 * DAY });
+
+  it('holds the heading while owners.json is read, with the name for screen readers, instead of swapping it later', async () => {
+    owner.page = undefined;
+    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: null });
+    const h1 = el.querySelector('[data-testid="p-title"]')!;
+    expect(h1.getAttribute('aria-busy')).toBe('true');
+    expect(h1.querySelector('.dh-skel')).not.toBeNull();
+    expect(h1.textContent).toBe('pshenmic-dev-dash-desktop-november-2026');
   });
 
-  it('a collateral check that failed for a reason of its own rules out a method-3 owner', async () => {
-    expect((await about(SELF, { collateral: { verdict: { ok: false, steps: [{ id: 'collateral', status: 'fail' }] } } })).text).toBe('The owner set no description.');
+  it('heads with the owner’s title once read, with attribution and the exact name in the record', async () => {
+    owner.page = { page: { source: '', url: 'https://www.dashcentral.org/p/x', host: 'dashcentral.org', title: 'Dash Desktop, November', description: null, excerpt: 'It funds the desktop wallet.' }, fetchedAt: NOW };
+    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: null });
+    expect(el.querySelector('[data-testid="p-title"]')!.textContent).toBe('Dash Desktop, November');
+    expect(el.querySelector('.p-hero')!.textContent).toContain('title from the owner’s page on dashcentral.org');
+    expect(el.querySelector('.p-hero [data-testid="p-chain-name"]')).toBeNull();
+    expect(el.querySelector('.p-hero blockquote')!.textContent).toBe('It funds the desktop wallet.');
+    expect(el.querySelector('[data-testid="owner-page"] time')!.getAttribute('datetime')).toBe('2026-10-25T00:00:00.000Z');
+    expect(el.querySelector('[data-testid="owner-page"] time')!.getAttribute('title')).toBe('25 Oct 2026, 00:00 UTC');
   });
 
-  it('a claimed proposal whose owner posted nothing: says so once the read is done', async () => {
-    expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null }, current: true } })).text).toBe('The owner set no description.');
-  });
-
-  it('claims nothing while the owner or their description is still being read, or when the read failed', async () => {
-    const blank = '\u00a0';
-    expect((await about(SELF, { own: { verdict: null, loading: true, error: null } })).text).toBe(blank);
-    // no owner found yet, but the collateral check (which can reveal one) hasn't finished
-    expect((await about(SELF, { collateral: { verdict: null } })).text).toBe(blank);
-    // a failed collateral check can't rule out a method-3 owner either
-    expect((await about(SELF, { collateral: { verdict: null, error: 'boom' } })).text).toBe(blank);
-    // nor one whose transaction couldn't be fetched, or that nodes disagree about
-    expect((await about(SELF, { collateral: { verdict: { ok: false, inconclusive: true, steps: [] } } })).text).toBe(blank);
-    expect((await about(SELF, { collateral: { verdict: { ok: false, steps: [{ id: 'crosscheck', status: 'fail' }] } } })).text).toBe(blank);
-    expect((await about(SELF, { own: { verdict: null, loading: false, error: 'offline' } })).text).toBe(blank);
-    expect((await about(SELF, { own: OWNED, post: { state: null, current: false } })).text).toBe(blank);
-    expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } })).text).toBe(blank);
-    expect((await about(SELF, { own: OWNED, post: { state: { post: {}, body: null, error: 'could not be decoded' }, current: true } })).text).toBe(blank);
-  });
-
-  it('a link that is no web address says so', async () => {
-    expect((await about('www.example.org/my-proposal')).text).toBe('The proposal’s link isn’t a web address.');
-  });
-
-  it('a link that failed the hash check is not shown, and not mistaken for no description', async () => {
-    const { text, el } = await about(OUTSIDE, { contentOk: false });
-    expect(text).toBe('The proposal’s link isn’t shown: its data didn’t pass the hash check.');
-    expect(el.querySelector('a.ext')).toBeNull();
+  it('does not show fields that don’t match the hash as what it funds', async () => {
+    content.problem = 'url';
+    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: null });
+    const funds = el.querySelector('[data-testid="p-funds"]')!;
+    expect(funds.querySelector('[data-testid="p-funds-mismatch"]')!.textContent).toContain('don’t match the hash the network votes on (url)');
+    expect(funds.querySelector('[data-testid="p-ask"]')).toBeNull();
+    expect(funds.textContent).not.toContain('Pays');
   });
 });
