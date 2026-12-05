@@ -268,4 +268,34 @@ test.describe('create a proposal (fixtures)', () => {
     await expect(page.getByTestId('p-pay-back')).toHaveCount(0);
     await expect(page.getByTestId('p-review')).toHaveCount(0);
   });
+
+  test('two tabs: a stale tab never revives an old lock, and a deposit address another tab showed stays reserved', async ({ page, context }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'two-tabs');
+    const url = page.url();
+    const other = await context.newPage();
+    await gotoFixtures(other, `/create?${url.split('?')[1]!.replace(/&?fixtures=1/, '')}`);
+    await signInAs(other, /^Alice$/);
+    await expect(other.getByTestId('p-pay')).toBeVisible();
+
+    // tab 1 shows a deposit address; tab 2 (stale: no payment yet) goes back to Review
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    const shown = (await page.getByTestId('p-deposit-address').textContent())!.trim();
+    await other.getByTestId('p-pay-back').click();
+    await expect(other.getByTestId('p-review')).toBeVisible();
+    const stored = await other.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('govhub.proposalDraft.')).map((k) => JSON.parse(localStorage.getItem(k)!)));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].lock).toBeUndefined();
+    expect(stored[0].retiredDeposits).toEqual([shown]);
+
+    // tab 1 still holds the old lock: its next save is refused instead of bringing it back
+    await page.getByTestId('p-backup-download').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'changed in another tab or window' })).toBeVisible();
+    const after = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('govhub.proposalDraft.')).map((k) => JSON.parse(localStorage.getItem(k)!)));
+    expect(after[0].lock).toBeUndefined();
+  });
 });
+
