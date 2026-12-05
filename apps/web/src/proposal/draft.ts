@@ -89,6 +89,8 @@ export interface ProposalDraft {
   /** When the backup file was last saved, and how far the payment was then (an earlier backup lacks what came after). */
   backup?: { at: number; milestone: BackupMilestone };
   payment?: DraftPayment;
+  /** Deposit addresses shown for an earlier lock (before going back to Review): never handed out again, a wallet may still pay them. */
+  retiredDeposits?: string[];
   submission?: DraftSubmission;
 }
 
@@ -161,11 +163,15 @@ export function canUnlock(d: ProposalDraft): boolean {
   return !!d.lock && !collateralTxid(d) && d.payment?.funding?.state !== 'broadcast' && !depositArrived(d);
 }
 
-/** Back to Review: the lock, the payment choice (no money moved) and the backup (it held the old lock) are dropped. */
+/**
+ * Back to Review: the lock, the payment choice (no money moved) and the backup (it held the old lock) are dropped. A deposit address
+ * already shown stays reserved, so a late payment to it never funds the changed proposal.
+ */
 export function unlockDraft(d: ProposalDraft): ProposalDraft {
   if (!canUnlock(d)) throw new Error('the fee is paid or on its way: this proposal can no longer be changed');
   const { lock: _l, payment: _p, backup: _b, ...rest } = d;
-  return { ...rest, editStep: 2 };
+  const shown = d.payment?.funding?.address;
+  return { ...rest, editStep: 2, ...(shown ? { retiredDeposits: [...(d.retiredDeposits ?? []), shown] } : {}) };
 }
 
 export function draftStage(d: ProposalDraft): DraftStage {
@@ -349,7 +355,11 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
  * devices with the same sign-in rarely pick the same address; past those, the next free one.
  */
 export function nextDepositIndex(drafts: readonly ProposalDraft[], addressAt: (index: number) => string, gap = 20, random = Math.random): number {
-  const used = new Set(drafts.map((d) => d.payment?.funding?.address).filter(Boolean));
+  const used = new Set<string>();
+  for (const d of drafts) {
+    if (d.payment?.funding?.address) used.add(d.payment.funding.address);
+    for (const a of Array.isArray(d.retiredDeposits) ? d.retiredDeposits : []) if (typeof a === 'string') used.add(a);
+  }
   const free = Array.from({ length: gap }, (_, i) => i).filter((i) => !used.has(addressAt(i)));
   if (free.length) return free[Math.floor(random() * free.length)]!;
   for (let i = gap; i < 10_000; i++) if (!used.has(addressAt(i))) return i;

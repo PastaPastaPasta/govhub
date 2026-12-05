@@ -203,6 +203,10 @@ describe('back from Pay the fee to Review', () => {
     expect(u.backup).toBeUndefined();
     expect(u.inputs.name).toBe('draft-test');
     expect(u.owner).toBe('ALICE');
+    // the shown deposit address stays reserved: a late payment to it never funds the changed proposal
+    expect(u.retiredDeposits).toEqual(['yX']);
+    expect(nextDepositIndex([u], (i) => (i === 0 ? 'yX' : `a${i}`), 1)).toBe(1);
+    expect(unlockDraft({ ...u, lock: d.lock, payment: { method: 'browser', funding: funding('awaiting-deposit', { address: 'yZ' }) } }).retiredDeposits).toEqual(['yX', 'yZ']);
     expect(() => unlockDraft({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toThrow(/can no longer be changed/);
   });
 });

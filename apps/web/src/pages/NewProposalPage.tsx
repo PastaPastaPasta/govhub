@@ -9,7 +9,7 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, collateralTxid, draftOwner, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, canUnlock, collateralTxid, draftOwner, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
 import { demoServices, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
@@ -192,12 +192,16 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       // the owner is written out (a draft from before owners is claimed by the sign-in that changes it)
       const cur = ref.current;
       const next = { ...f({ ...cur, owner: cur.owner ?? draftOwner(cur) ?? owner }), updatedAt: Date.now() };
-      // never overwrite a copy that holds the fee transaction (another tab paid) with one that lacks it
+      // another tab or window may have moved on: never take over another owner's draft, and never drop a fee transaction or a
+      // deposit (another tab paid) by saving an older copy
       const stored = store.load(next.id);
-      if (stored && collateralTxid(stored) && !collateralTxid(next)) {
-        setSaveError('This proposal was paid in another tab or window. Reload the page to continue it.');
-        throw new Error('the proposal was paid elsewhere');
-      }
+      const refuse = (why: string) => {
+        setSaveError(`${why} Reload the page to continue.`);
+        throw new Error(why);
+      };
+      if (stored?.owner && stored.owner !== next.owner) refuse('This proposal belongs to another sign-in.');
+      if (stored && collateralTxid(stored) && !collateralTxid(next)) refuse('This proposal was paid in another tab or window.');
+      if (stored?.lock && !canUnlock(stored) && next.lock?.govHash !== stored.lock.govHash) refuse('Money for this proposal arrived in another tab or window.');
       try {
         store.save(next);
       } catch (e) {
