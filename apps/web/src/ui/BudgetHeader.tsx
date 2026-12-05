@@ -180,10 +180,10 @@ export function BudgetHeader() {
           The treasury pays out {superblockCadence(params)}, in one block of the chain called a{' '}
           <span title={`This payout is block ${formatInt(c.superblockHeight)}${height ? `; the chain is at ${formatInt(height)}` : ''}.`}>superblock</span>. A proposal is
           paid when its yes votes minus its no votes reach{' '}
-          <span title={`${formatInt(threshold)} of ${formatInt(c.validWeighted)} masternode votes, estimated from the governance data service. An evonode's vote counts 4 times. A proposal page counts from the masternode list itself when it can, so its figure can differ a little.`}>
+          <span title={`${formatInt(threshold)} of ${formatInt(c.validWeighted)} masternode votes, estimated from the governance data service. An evonode's vote counts 4 times.`}>
             10% of all masternode votes
           </span>
-          : {formatInt(threshold)} net yes votes this time. Passing proposals are paid best first until the {formatDash(c.budget)} budget runs out. Votes count
+          : {formatInt(threshold)} net yes votes this time, an estimate (a proposal page counts its own from the masternode list, which can differ a little). Passing proposals are paid best first until the {formatDash(c.budget)} budget runs out. Votes count
           until {formatDate(deadline)}, a few days before the payout.
         </p>
         </details>
