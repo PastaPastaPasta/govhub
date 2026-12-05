@@ -1,7 +1,7 @@
 // The list's view of proposals this browser paid for that govhub does not list yet: shown as pending, and the list reloads once one
 // is live (the bridge publishes it a few minutes after it goes live, so a list loaded before then misses it).
 import { useEffect, useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { draftStage, draftStore, draftVisibleTo, type ProposalDraft } from './draft.ts';

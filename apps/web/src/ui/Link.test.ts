@@ -7,3 +7,12 @@ it('keeps masternode context with the network across proposal views', () => {
   expect(search.get('mn')).toBe(mn);
   expect(search.has('q')).toBe(false);
 });
+
+it('every internal link goes through this Link, so none drops the network', () => {
+  const sources = import.meta.glob(['../**/*.tsx', '!../**/*.test.tsx', '!./Link.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  const plain = Object.entries(sources)
+    .filter(([, text]) => /import\s*\{[^}]*\b(Link|NavLink)\b[^}]*\}\s*from\s*'react-router-dom'/.test(text))
+    .map(([file]) => file);
+  expect(Object.keys(sources).length).toBeGreaterThan(50);
+  expect(plain).toEqual([]);
+});
