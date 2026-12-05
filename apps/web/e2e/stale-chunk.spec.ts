@@ -1,0 +1,48 @@
+// A tab opened before a deploy asks for code chunks the new deploy no longer has. Signed out, it reloads by itself, once; when the
+// chunk is still missing after that, it says so with a Reload button. Signed in, it never reloads unasked (that would sign out).
+import { expect, test, type Page } from '@playwright/test';
+import { gotoFixtures } from './helpers.ts';
+
+const CHUNK = /\/assets\/NewProposalPage-[^/]+\.js$/;
+
+async function goCreateInApp(page: Page) {
+  // client-side navigation: the page's chunk is fetched now, by the already running (old) app
+  await page.getByTestId('nav-create').click();
+}
+
+test.describe('stale code chunks after a deploy', () => {
+  test('signed out: one automatic reload, then a plain Reload; the page works once the chunk is there', async ({ page }) => {
+    await gotoFixtures(page, '/');
+    let blocked = true;
+    await page.route(CHUNK, (r) => (blocked ? r.fulfill({ status: 404, body: 'gone' }) : r.continue()));
+    let loads = 0;
+    page.on('load', () => loads++);
+    await goCreateInApp(page);
+    // reloaded once by itself (still /create, still missing), then the plain message instead of a loop
+    await expect(page.getByTestId('page-error')).toContainText('This page is out of date: govhub was updated while it was open.');
+    await expect.poll(() => loads).toBe(1);
+    await page.waitForTimeout(1500);
+    expect(loads).toBe(1);
+    await expect(page.getByRole('button', { name: 'Reload' }).first()).toBeVisible();
+    blocked = false;
+    await page.getByTestId('page-error').locator('..').getByRole('button', { name: 'Reload' }).click();
+    await expect(page.getByTestId('p-signed-out')).toBeVisible();
+  });
+
+  test('signed in: no automatic reload; the banner says progress is saved and a sign-in is needed', async ({ page }) => {
+    await gotoFixtures(page, '/');
+    await page.getByTestId('session-button').click();
+    await page.getByRole('button', { name: /^Alice$/ }).click();
+    await expect(page.getByTestId('session-button')).not.toHaveText('Sign in');
+    await page.route(CHUNK, (r) => r.fulfill({ status: 404, body: 'gone' }));
+    let loads = 0;
+    page.on('load', () => loads++);
+    await goCreateInApp(page);
+    await expect(page.getByTestId('stale-banner')).toContainText('govhub was updated.');
+    await expect(page.getByTestId('stale-banner')).toContainText('you will need to sign in again');
+    await expect(page.getByTestId('page-error')).toContainText('Reload the page to continue');
+    await page.waitForTimeout(1500);
+    expect(loads).toBe(0);
+    await expect(page.getByTestId('session-button')).not.toHaveText('Sign in');
+  });
+});
