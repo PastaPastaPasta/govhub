@@ -200,7 +200,7 @@
   inline-size: fit-content;
   max-inline-size: 100%;
   padding: var(--s-1) 0;
-  border-radius: var(--radius-s);
+  border-radius: var(--dh-r2);
 }
 .pw-ref > summary::-webkit-details-marker {
   display: none;
