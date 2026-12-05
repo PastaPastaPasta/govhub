@@ -179,7 +179,7 @@ export function DetailsStep({ draft, plan, setInputs, setStep }: EditProps) {
           </span>
         </label>
         {i.urlMode === 'custom' && (
-          <Field id="p-url" label="Link" error={touched.url ? plan.errors.url : undefined} hint="No spaces. It is fixed once the fee is paid.">
+          <Field id="p-url" label="Link" error={touched.url ? plan.errors.url : undefined} hint="No spaces. It can't change once the fee is paid.">
             <input
               id="p-url"
               data-testid="p-url"
@@ -423,7 +423,8 @@ export function ReviewStep({ draft, plan, setStep, lock }: EditProps) {
         </details>
       )}
       <p className="notice-box small">
-        Next, the proposal is fixed: the fee pays for these exact details and this moment's timestamp. Changing anything afterwards needs a new {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {dashUnit()} fee.
+        Next, these details are locked in for payment: the fee pays for exactly these details and this moment's timestamp. You can still come back here until you pay;
+        after that, changing anything needs a new {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {dashUnit()} fee.
       </p>
       {error && <p className="error">{error}</p>}
       <div className="form-actions">
@@ -431,7 +432,7 @@ export function ReviewStep({ draft, plan, setStep, lock }: EditProps) {
           Back
         </button>
         <button type="button" className="btn btn-primary" disabled={!ok} onClick={doLock} data-testid="p-lock">
-          Fix the details and continue to payment
+          Confirm details and continue to payment
         </button>
       </div>
     </div>

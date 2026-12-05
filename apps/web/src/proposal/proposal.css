@@ -297,24 +297,27 @@
   grid-row: 1;
   inline-size: 0.5rem;
   block-size: 0.5rem;
-  border-inline-end: 2px solid var(--accent-ink);
-  border-block-end: 2px solid var(--accent-ink);
+  border-inline-end: 2px solid var(--ink-2);
+  border-block-end: 2px solid var(--ink-2);
   transform: translateY(-0.15rem) rotate(-45deg);
   transition: transform 0.15s;
 }
 .pw-ref[open] > summary::before {
   transform: translateY(-0.25rem) rotate(45deg);
 }
+/* secondary, so neutral: blue is kept for the primary next action */
 .pw-ref-l {
-  color: var(--accent-ink);
-  font-weight: 600;
+  color: var(--ink-2);
+  font-weight: 560;
   font-size: var(--t-s);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1px;
+}
+.pw-ref > summary:hover::before {
+  border-color: var(--ink);
 }
 .pw-ref > summary:hover .pw-ref-l {
-  text-decoration-thickness: 2px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .pw-ref-sub {
   grid-column: 2;
@@ -480,7 +483,12 @@
 .pw-sub > summary {
   cursor: pointer;
   font-size: var(--t-s);
-  color: var(--accent-ink);
+  color: var(--ink-2);
+}
+.pw-sub > summary:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .pw-sub[open] > summary {
   margin-block-end: var(--s-2);
