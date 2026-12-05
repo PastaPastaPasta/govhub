@@ -114,6 +114,16 @@ test.describe('create a proposal (fixtures)', () => {
     await page.getByTestId('p-pay-start').click();
     await expect(page.getByTestId('p-deposit-address')).toBeVisible();
     await expect(page.getByTestId('p-deposit-amount')).toHaveText('1.00001 DASH');
+    // what to send, then where (QR and the pay-to address together), the change address last and never beside the pay-to one
+    await expect(page.getByTestId('p-deposit-lead')).toHaveText('Send 1.00001 DASH to this one-time address');
+    const order = await page.getByTestId('p-deposit-pay').evaluate((el) => [...el.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')));
+    expect(order.indexOf('p-deposit-lead')).toBeLessThan(order.indexOf('p-deposit-address'));
+    expect(order.indexOf('p-deposit-address')).toBeLessThan(order.indexOf('p-change-note'));
+    expect(order.at(-1)).toBe('p-change-note');
+    const payTo = (await page.getByTestId('p-deposit-address').textContent())!.trim();
+    await expect(page.getByTestId('p-change-note')).toContainText('Any extra comes back to:');
+    await expect(page.getByTestId('p-change-note')).not.toContainText(payTo);
+    await expect(page.getByTestId('p-deposit-lead')).not.toContainText('comes back');
     await expect(page.locator('a[href^="dash:"]')).toHaveAttribute('href', /\?amount=1\.00001$/);
     await page.getByTestId('p-demo-pay').click();
 

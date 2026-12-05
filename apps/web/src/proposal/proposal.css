@@ -485,3 +485,25 @@
 .pw-sub[open] > summary {
   margin-block-end: var(--s-2);
 }
+.pw-deposit {
+  display: grid;
+  gap: var(--s-3);
+}
+.pw-deposit-lead {
+  margin: 0;
+  font-size: var(--t-m);
+}
+.pw-deposit .deposit-addr {
+  align-content: start;
+}
+.pw-deposit .deposit-addr > p {
+  margin: 0;
+}
+.pw-deposit > p.muted {
+  margin: 0;
+}
+.pw-change-note {
+  padding-block-start: var(--s-2);
+  border-block-start: 1px solid var(--line);
+}
+
