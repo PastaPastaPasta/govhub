@@ -33,7 +33,7 @@ export class ErrorBoundary extends Component<Props, { error: unknown; key: strin
     if (error === null) return this.props.children;
     if (isStaleChunkError(error)) {
       return (
-        <div className="stale-box" role="alert" data-testid="page-error">
+        <div className="stale-box" role="alert" data-testid={`${this.props.what.replace(/\W+/g, '-')}-error`}>
           <p>{STALE_TEXT}</p>
           <p className="small muted">A network problem can look the same: if govhub was not updated, try again instead.</p>
           <div className="form-actions">

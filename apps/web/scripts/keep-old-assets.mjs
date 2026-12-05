@@ -17,7 +17,7 @@ const keepMs = Number(daysArg) * 86_400_000;
 const now = Date.now();
 const MANIFEST = join(store, 'manifest.json');
 /** Vite's hashed asset names: `<name>-<8 base64url chars>.<ext>`. */
-const HASHED = /[A-Za-z0-9_.]+-[A-Za-z0-9_-]{8}\.(?:js|mjs|css|wasm|woff2?|svg|png|webp|json)\b/g;
+const HASHED = /[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|mjs|css|wasm|woff2?|svg|png|webp|json)\b/g;
 const MAX_CRAWL = 500;
 
 mkdirSync(store, { recursive: true });

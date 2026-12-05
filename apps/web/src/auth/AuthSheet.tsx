@@ -6,8 +6,9 @@ import {
   createFundingPath, SUGGESTED_CREATE_DEPOSIT_DUFFS, parseVoucher, pendingFundings, PhraseError, redeemVoucher, SeedWallet, signInWithKey, signInWithSeed, toBase64, wipe, type FoundIdentity, type FundingRecord,
   type PhraseLength, type Session,
 } from '@govhub/auth';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useApp } from '../app/context.tsx';
+import { retryLazy } from '../lib/retryLazy.tsx';
 import { useForum } from '../app/forum.tsx';
 import { FIXTURE_IDS } from '../data/fixtureForum.ts';
 import { fixtureSession } from '../session/fixture.ts';
@@ -20,7 +21,7 @@ import { formatDuffs, plainErrorText } from './runtime.ts';
 import { IdentityName } from '../ui/Identity.tsx';
 
 // App Connect is a separate chunk, loaded only when the wallet view opens (it is reachable only while the feature is on)
-const WalletSignIn = lazy(() => import('./WalletSignIn.tsx'));
+const WalletSignIn = retryLazy(() => import('./WalletSignIn.tsx'));
 
 export { SecretField }; // moved to its own file (the Recover tool uses it too); tests import it from here
 

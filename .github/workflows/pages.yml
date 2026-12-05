@@ -7,8 +7,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  # to delete the superseded asset caches below
-  actions: write
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -41,12 +39,6 @@ jobs:
         with:
           path: .pages-assets
           key: pages-assets-${{ github.run_id }}
-      # only the newest asset cache is ever restored: drop the others so they do not crowd out the npm cache
-      - name: Delete superseded asset caches
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh cache list -R "$GITHUB_REPOSITORY" --key pages-assets- --limit 100 --json id,createdAt --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
       # SPA fallback: GitHub Pages serves 404.html for unknown paths, so deep links like /p/<name> load the app.
       - run: cp apps/web/dist/index.html apps/web/dist/404.html
       - uses: actions/upload-pages-artifact@v3
@@ -61,3 +53,15 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  # only the newest asset cache is ever restored: drop the others so they do not crowd out the npm cache (own job: the build runs
+  # third-party code and does not need to manage caches)
+  prune-asset-caches:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache list -R "$GITHUB_REPOSITORY" --key pages-assets- --ref refs/heads/main --limit 100 --json id,createdAt --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
