@@ -2,13 +2,17 @@
 //   - the last full result per proposal, for the list cards (IndexedDB + memory). A cached "verified" is only shown while the card
 //     shows the very tally (same block) it was computed for: votes move on, the content does not.
 //   - the funding order (a recount of every active proposal), shared by every proposal page of one data source for 10 minutes.
+//   - each proposal's vote recount, per data source and exact tallies, for 10 minutes (memory only: a stored copy would be
+//     trusted as proof, and storage can be written by other pages on the same origin).
+// Both are retried on their own, later, when the Dash network's nodes asked this browser to slow down.
 import { useEffect, useSyncExternalStore } from 'react';
 import { cacheGet, cachePut } from '../../data/cache.ts';
 import type { DataSource } from '../../data/repo.ts';
 import type { Proposal, Tally } from '../../data/types.ts';
 import type { TrustLevel } from '../../verify/aggregate.ts';
-import { runVerification } from '../../verify/client.ts';
-import type { RankingDone } from '../../verify/protocol.ts';
+import { runVerification, VERIFIER_BUILD } from '../../verify/client.ts';
+import type { RankingDone, VotesDone, WorkerRequest } from '../../verify/protocol.ts';
+import { notYetChecked, retryWhenThrottled } from '../../lib/netError.ts';
 
 export interface StoredTrust {
   level: Exclude<TrustLevel, 'checking' | 'demo'>;
@@ -79,28 +83,85 @@ export function useCachedTrust(scope: string, p: Pick<Proposal, 'govHash' | 'col
   return t;
 }
 
+// ---- shared runs ------------------------------------------------------------------------------------------------------------
+
+const SHARED_TTL_MS = 10 * 60_000;
+const MAX_SHARED = 32;
+
+interface SharedRun<T> {
+  at: number;
+  promise: Promise<T>;
+  progress: Set<(m: string) => void>;
+  /** Callers still waiting for it (one with no `signal` waits for good): when none is left, a throttled run stops retrying. */
+  watchers: number;
+}
+
+type SharedOptions = { force?: boolean; onProgress?: ((m: string) => void) | undefined; signal?: AbortSignal | undefined };
+
+function watch<T>(entry: SharedRun<T>, o: SharedOptions): void {
+  if (o.signal?.aborted) return;
+  entry.watchers++;
+  if (o.onProgress) entry.progress.add(o.onProgress);
+  o.signal?.addEventListener('abort', () => {
+    entry.watchers--;
+    if (o.onProgress) entry.progress.delete(o.onProgress);
+  }, { once: true });
+}
+
+/**
+ * One run per key for `SHARED_TTL_MS` (or again with `force`), its progress told to every caller. A failed run is not kept. `start`
+ * is retried later on its own while the nodes ask this browser to slow down and a caller still waits (`signal` not aborted), saying
+ * so as its progress (`what`: the check's name).
+ */
+export function sharedRun<T>(
+  runs: Map<string, SharedRun<T>>, key: string, what: string, start: (progress: (m: string) => void) => Promise<T>,
+  o: SharedOptions & { retry?: Parameters<typeof retryWhenThrottled>[1] } = {},
+): Promise<T> {
+  const hit = runs.get(key);
+  if (hit && !o.force && Date.now() - hit.at < SHARED_TTL_MS) {
+    watch(hit, o);
+    return hit.promise;
+  }
+  const progress = new Set<(m: string) => void>();
+  const say = (m: string) => {
+    for (const f of progress) f(m);
+  };
+  const entry: SharedRun<T> = { at: Date.now(), promise: null as unknown as Promise<T>, progress, watchers: 0 };
+  watch(entry, o);
+  const promise = (entry.promise = retryWhenThrottled(() => start(say), { ...o.retry, live: () => entry.watchers > 0, onWait: () => say(notYetChecked(what, true)) }));
+  runs.delete(key);
+  runs.set(key, entry);
+  while (runs.size > MAX_SHARED) runs.delete(runs.keys().next().value!);
+  promise.catch(() => runs.get(key) === entry && runs.delete(key));
+  return promise;
+}
+
 // ---- the shared funding order -----------------------------------------------------------------------------------------------
 
-const RANKING_TTL_MS = 10 * 60_000;
-const rankings = new Map<string, { at: number; promise: Promise<RankingDone>; progress: Set<(m: string) => void> }>();
+const rankings = new Map<string, SharedRun<RankingDone>>();
 
 /** The funding order of these active proposals, recounted once per data source and list for 10 minutes (or again with `force`). */
-export function sharedRanking(source: DataSource, proposals: readonly Proposal[], o: { force?: boolean; onProgress?: (m: string) => void } = {}): Promise<RankingDone> {
+export function sharedRanking(source: DataSource, proposals: readonly Proposal[], o: SharedOptions = {}): Promise<RankingDone> {
   const bridge = source.bridgeDescriptor();
   if (!bridge) return Promise.reject(new Error('no data service is configured'));
   const key = `${source.scope}:${JSON.stringify(bridge)}:${JSON.stringify(source.dapiDescriptor())}:${proposals.map((p) => p.govHash).sort().join(',')}`;
-  const hit = rankings.get(key);
-  if (hit && !o.force && Date.now() - hit.at < RANKING_TTL_MS) {
-    if (o.onProgress) hit.progress.add(o.onProgress);
-    return hit.promise;
-  }
-  const progress = new Set<(m: string) => void>(o.onProgress ? [o.onProgress] : []);
-  const promise = runVerification({ kind: 'ranking', proposals: [...proposals], bridge, dapi: source.dapiDescriptor(), network: source.coreNetwork, now: source.now() }, (m) => {
-    for (const f of progress) f(m);
-  });
-  const entry = { at: Date.now(), promise, progress };
-  rankings.set(key, entry);
-  // a failed recount is not cached
-  promise.catch(() => rankings.get(key) === entry && rankings.delete(key));
-  return promise;
+  const req = { kind: 'ranking' as const, proposals: [...proposals], bridge, dapi: source.dapiDescriptor(), network: source.coreNetwork, now: source.now() };
+  return sharedRun(rankings, key, 'The funding order', (say) => runVerification(req, say), o);
+}
+
+// ---- the vote recount --------------------------------------------------------------------------------------------------------
+
+export type VotesRequest = Omit<Extract<WorkerRequest, { kind: 'votes' }>, 'id'>;
+
+const recounts = new Map<string, SharedRun<VotesDone>>();
+/** Everything a recount's answer depends on: this build, the data source, the bridge and DAPI settings, the proposal, and every tally compared (in full). */
+export const recountKey = (scope: string, r: VotesRequest): string =>
+  JSON.stringify([VERIFIER_BUILD, scope, r.bridge, r.dapi, r.network, r.govHash, r.crossCheckSml, r.targets]);
+
+/**
+ * The vote recount of one proposal against these exact tallies, once per 10 minutes for the same data source and settings (again with
+ * `force`): going back to a proposal shows the recount this browser already made instead of fetching every signature's proof again.
+ */
+export function sharedRecount(scope: string, req: VotesRequest, o: SharedOptions = {}): Promise<VotesDone> {
+  return sharedRun(recounts, recountKey(scope, req), 'The vote count', (say) => runVerification(req, say), o);
 }
