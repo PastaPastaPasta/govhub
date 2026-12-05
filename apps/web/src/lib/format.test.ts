@@ -105,3 +105,14 @@ describe('externalPageHost: the proposal\'s own outside page, never a link back 
     expect(externalPageHost('https://gov.dashhq.org@evil.example/p', gov)).toBe('evil.example');
   });
 });
+
+describe('the DASH unit by network', () => {
+  it('says tDASH for Testnet amounts and DASH again for Mainnet', async () => {
+    const { formatDash } = await import('./format.ts');
+    const { setDashUnit } = await import('./unit.ts');
+    setDashUnit('testnet');
+    expect(formatDash(150e8)).toBe('150 tDASH');
+    setDashUnit('mainnet');
+    expect(formatDash(150e8)).toBe('150 DASH');
+  });
+});

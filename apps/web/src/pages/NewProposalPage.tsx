@@ -1,8 +1,10 @@
 // Create a proposal (replaces proposal.dash.org; PLAN 6.1). Step by step in plain words, the cost up front, technical detail behind
 // "Details". Drafts stay in this browser (and in the backup file); nothing is published until the proposal is submitted.
+import { useRouteTitle } from '../app/title.ts';
 import { duffsToDash } from '@govhub/verify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { useAuth } from '../auth/context.tsx';
@@ -21,6 +23,7 @@ const STEP_LABELS = ['Details', 'Payments', 'Review', 'Pay the fee', 'Submit'];
 const MAX_BACKUP_BYTES = 64 * 1024;
 
 export function NewProposalPage() {
+  useRouteTitle('/create');
   const { source, mode } = useApp();
   const network = source.coreNetwork;
   const services = useMemo<WizardServices>(() => (mode === 'fixtures' ? demoServices(network) : liveServices(source)), [mode, network, source]);
@@ -66,14 +69,14 @@ export function NewProposalPage() {
   if (id && found && !draft) {
     return (
       <section className="page-narrow" data-testid="p-not-yours">
-        <h1>Create a proposal</h1>
-        <p className="notice-box">This proposal in progress belongs to another sign-in. Sign in with the identity that started it to continue it.</p>
+        <h1 className="dh-page-header__title">Create a proposal</h1>
+        <p className="notice-box dh-notice dh-notice--info">This proposal in progress belongs to another sign-in. Sign in with the identity that started it to continue it.</p>
         <p className="small" data-testid="p-not-yours-help">
           Started it with another sign-in of yours, such as your Dash wallet? Sign in that way again and open it: every sign-in can pay the fee and submit the
           proposal.
         </p>
         <p className="small">
-          <Link to="/create">← Your proposals in progress</Link>
+          <Link to="/create" className="dh-link">← Your proposals in progress</Link>
         </p>
       </section>
     );
@@ -81,8 +84,8 @@ export function NewProposalPage() {
   if (draft && draft.network !== network) {
     return (
       <section className="page-narrow">
-        <h1>Create a proposal</h1>
-        <p className="notice-box">This draft is for Dash {draft.network}; govhub is set to {network}. Switch the network profile in Settings to continue it.</p>
+        <h1 className="dh-page-header__title">Create a proposal</h1>
+        <p className="notice-box dh-notice dh-notice--info">This draft is for Dash {draft.network}; Governance is set to {network}. Switch the network profile in Settings to continue it.</p>
       </section>
     );
   }
@@ -131,15 +134,15 @@ function SignedOut({ restoring, opening }: { restoring: boolean; opening: boolea
   }
   return (
     <section className="page-narrow pw" aria-labelledby="pw-title" data-testid="p-signed-out">
-      <h1 id="pw-title">Create a proposal</h1>
+      <h1 className="dh-page-header__title" id="pw-title">Create a proposal</h1>
       <p className="pw-lede">Ask the Dash treasury to fund your work. Masternodes vote on proposals; those with enough yes votes are paid at each {superblockPhrase(params)}.</p>
       <CostSummary />
-      <p className="notice-box">
+      <p className="notice-box dh-notice dh-notice--info">
         {opening ? 'Sign in to continue this proposal.' : 'Sign in to start a proposal or continue one.'} Proposals in progress are private to the sign-in that started them, and
         they stay hidden while you are signed out.
       </p>
       <div className="form-actions">
-        <button type="button" className="btn btn-primary btn-l" onClick={openSignIn} data-testid="p-signin">
+        <button type="button" className="btn dh-btn btn-primary dh-btn--primary" onClick={openSignIn} data-testid="p-signin">
           Sign in
         </button>
       </div>
@@ -187,16 +190,16 @@ function Start({ drafts, demo, onOpen, onNew, onRestored, onDiscard }: StartProp
   };
   return (
     <section className="page-narrow pw" aria-labelledby="pw-title" data-testid="p-start">
-      <h1 id="pw-title">Create a proposal</h1>
+      <h1 className="dh-page-header__title" id="pw-title">Create a proposal</h1>
       <p className="pw-lede">Ask the Dash treasury to fund your work. Masternodes vote on proposals; those with enough yes votes are paid at each {superblockPhrase(params)}.</p>
-      {demo && <p className="notice-box small">Demo data: payments and the relay are simulated, nothing is sent anywhere.</p>}
+      {demo && <p className="notice-box dh-notice dh-notice--info small">Demo data: payments and the relay are simulated, nothing is sent anywhere.</p>}
       <CostSummary />
       <ol className="pw-overview small">
         <li>Describe it: a short name, the address that gets paid, a link to the full description.</li>
         <li>Choose the amount and how many payments (one at each superblock).</li>
         <li>Review it against Dash Core's rules.</li>
         <li>Save a backup, then pay the fee from any wallet or from Dash Core.</li>
-        <li>govhub sends it to the network once the payment is final (usually within a few minutes). It goes live after 6 confirmations (about 15 minutes).</li>
+        <li>Governance sends it to the network once the payment is final (usually within a few minutes). It goes live after 6 confirmations (about 15 minutes).</li>
       </ol>
       {drafts.length > 0 && (
         <section aria-labelledby="pw-drafts-title">
@@ -214,10 +217,10 @@ function Start({ drafts, demo, onOpen, onNew, onRestored, onDiscard }: StartProp
         {discarded && <span key={discarded.n}>{discarded.text}</span>}
       </p>
       <div className="form-actions">
-        <button type="button" ref={newRef} className="btn btn-primary btn-l" onClick={onNew} data-testid="p-new">
+        <button type="button" ref={newRef} className="btn dh-btn btn-primary dh-btn--primary" onClick={onNew} data-testid="p-new">
           Start a new proposal
         </button>
-        <button type="button" className="btn" onClick={() => fileRef.current?.click()} data-testid="p-restore">
+        <button type="button" className="btn dh-btn" onClick={() => fileRef.current?.click()} data-testid="p-restore">
           Restore from a backup file
         </button>
         <input
@@ -411,16 +414,13 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
   return (
     <section className="page-narrow pw" aria-labelledby="pw-title" data-testid="p-wizard" data-stage={stage}>
       <p className="small">
-        <Link to="/create">← All proposals in progress</Link>
+        <Link to="/create" className="dh-link">← All proposals in progress</Link>
       </p>
-      <h1 id="pw-title">{draft.lock?.name ?? (draft.inputs.name || 'Create a proposal')}</h1>
-      {services.demo && <p className="notice-box small">Demo: payments and the relay are simulated, nothing is sent anywhere.</p>}
-      <ol className="pw-steps" aria-label="Steps">
+      <h1 className="dh-page-header__title" id="pw-title">{draft.lock?.name ?? (draft.inputs.name || 'Create a proposal')}</h1>
+      {services.demo && <p className="notice-box dh-notice dh-notice--info small">Demo: payments and the relay are simulated, nothing is sent anywhere.</p>}
+      <ol className="pw-steps dh-steps" aria-label="Steps">
         {STEP_LABELS.map((l, i) => (
           <li key={l} data-status={i < step || stage === 'done' ? 'done' : i === step ? 'now' : 'todo'} aria-current={i === step ? 'step' : undefined}>
-            <span className="pw-step-n" aria-hidden="true">
-              {i + 1}
-            </span>
             <span className="pw-step-l">{l}</span>
           </li>
         ))}
