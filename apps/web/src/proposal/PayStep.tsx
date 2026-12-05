@@ -910,7 +910,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
           )}
           <p className="muted small">
             {stale
-              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked). If govhub was not updated, a network problem can look the same: try again.'
+              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked). If Governance was not updated, a network problem can look the same: try again.'
               : 'Progress is saved. Trying again continues where it stopped; the fee is never paid twice.'}
           </p>
           <div className="form-actions">

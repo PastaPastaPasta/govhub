@@ -254,7 +254,7 @@ function StaleBanner() {
   return (
     <div className="banner dh-notice banner-empty dh-notice--warn" role="alert" data-testid="stale-banner">
       <p className="banner-text">
-        <b>govhub was updated.</b> Reload to continue. Your proposals in progress and payments are saved in this browser
+        <b>Governance was updated.</b> Reload to continue. Your proposals in progress and payments are saved in this browser
         {signedIn ? '; you may need to sign in again.' : '.'}
       </p>
       <div className="banner-actions">

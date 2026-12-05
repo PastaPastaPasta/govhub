@@ -10,7 +10,7 @@ const RELOADED_AT = 'govhub.staleReloadAt';
 /** A second stale chunk this soon after the automatic reload is not fixed by reloading again (a cached page, a deploy in progress). */
 const GUARD_MS = 60_000;
 
-export const STALE_TEXT = 'This page is out of date: govhub was updated while it was open. Reload the page to continue. Your progress is saved in this browser.';
+export const STALE_TEXT = 'This page is out of date: Governance was updated while it was open. Reload the page to continue. Your progress is saved in this browser.';
 
 const message = (e: unknown): string =>
   e instanceof Error ? `${e.name}: ${e.message}` : typeof e === 'string' ? e : String((e as { message?: unknown } | null)?.message ?? '');
