@@ -311,6 +311,9 @@
   font-weight: 560;
   font-size: var(--t-s);
 }
+.pw-ref > summary:hover::before {
+  border-color: var(--ink);
+}
 .pw-ref > summary:hover .pw-ref-l {
   color: var(--ink);
   text-decoration: underline;

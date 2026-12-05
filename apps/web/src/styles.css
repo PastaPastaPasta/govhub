@@ -3402,8 +3402,6 @@ li[data-status='now'] > .fund-dot {
 /* In the description's place on an unclaimed proposal: the way to write one, so it should not read as an aside. */
 .p-about .claim-panel {
   margin-block-start: 0;
-  border-color: var(--accent);
-  background: var(--accent-wash);
 }
 .p-about .claim-panel > summary {
   color: var(--ink-2);
@@ -3546,7 +3544,7 @@ details.advanced[open] > summary {
 }
 .badge-mode-more summary {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--ink-2);
 }
 .badge-mode-more p {
   margin-block: 0.375rem 0;
@@ -3685,10 +3683,6 @@ details.advanced[open] > summary {
   font-weight: 560;
   inline-size: fit-content;
 }
-.mnb-row .mnb-privacy > summary:hover,
-.mnb-more > summary:hover {
-  color: var(--ink-2);
-}
 .mnb-more p {
   margin: 0.375rem 0 0;
   color: var(--ink-2);
@@ -3792,8 +3786,9 @@ details.advanced[open] > summary {
 
 /* Secondary and advanced disclosures are neutral (blue is kept for the primary next action); they underline on hover. */
 details.learn > summary:hover,
-.drawer-section > summary:hover,
+.check-more > summary:hover,
 .how summary:hover,
+.badge-mode-more summary:hover,
 .p-about .claim-panel > summary:hover,
 .mnb-privacy > summary:hover,
 .mnb-more > summary:hover {

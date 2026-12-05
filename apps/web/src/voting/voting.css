@@ -500,7 +500,9 @@
   transform: rotate(90deg);
 }
 .kr-fold > summary:hover .kr-fold-title {
-  color: var(--accent-ink);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .kr-fold-title {
   font-weight: 620;
@@ -1516,7 +1518,9 @@
   inline-size: fit-content;
 }
 .vdeliver > summary:hover {
-  color: var(--accent-ink);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .vdeliver p {
   margin: 0.375rem 0 0;
@@ -1571,7 +1575,7 @@
 }
 .vcomp-change {
   margin-inline-start: auto;
-  color: var(--accent-ink);
+  color: var(--ink-2);
   font-size: var(--t-s);
   font-weight: 600;
 }
