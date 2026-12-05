@@ -559,3 +559,5 @@ html { font-size: 16px; }
 @media (min-width: 641px) { .gov-band { padding-block: var(--dh-5) 0; margin-block-end: var(--gv-section); } }
 /* section titles carry no network-blue edge */
 .gov-section-title, .gov-section-head h2 { border-inline-start: 0; padding-inline-start: 0; }
+/* "How funding works": a term with more detail in its title reads as one */
+.budget-how [title] { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--dh-line-2); cursor: help; }
