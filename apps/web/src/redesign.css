@@ -530,6 +530,10 @@ html { font-size: 16px; }
 .past a.p-label, .past a.p-label bdi { color: var(--dh-ink); text-decoration: none; }
 .past a.p-label:hover bdi { text-decoration: underline; }
 :is(.budget-panel details.learn, .contests details, .vote-ways details) > summary { color: var(--dh-ink); }
+/* the proposal-data disclosure on Review is a link in ink like the other disclosures, not an accent */
+.pw-ref-l { color: var(--dh-ink); text-decoration-color: var(--dh-line-2); }
+.pw-ref > summary:hover .pw-ref-l { text-decoration-color: currentColor; }
+.pw-ref > summary::before { border-color: var(--dh-ink); }
 .owner-words-info { color: var(--dh-ink-2); }
 .prow-fund > .tag.dh-badge--info, .tag.tag-info { background: var(--dh-chip); color: var(--dh-ink-2); }
 .key.key-seg { background: var(--pass-fill); }
