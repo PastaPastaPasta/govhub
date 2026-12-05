@@ -48,7 +48,7 @@ export function NewPollPage() {
           </button>
         </div>
       ) : isWalletSession(session) ? (
-        <p className="notice-box">Your wallet sign-in can only write govhub comments, reactions and posts. Sign in with your recovery phrase or key to ask a poll.</p>
+        <p className="notice-box">Your wallet sign-in can only write Governance comments, reactions and posts. Sign in with your recovery phrase or key to ask a poll.</p>
       ) : (
         <PollForm />
       )}
