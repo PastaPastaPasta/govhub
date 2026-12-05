@@ -495,7 +495,8 @@ html { font-size: 16px; }
 .meter-pass .meter-dot { background: var(--pass-fill); }
 .list-chip { background: transparent; border-color: var(--dh-line-2); color: var(--dh-ink-2); font-weight: 560; }
 .list-chip:hover { border-color: var(--dh-line-2); background: var(--dh-hover); color: var(--dh-ink); }
-.list-chip.on, .list-chip.on:hover { background: var(--dh-seg-on); border-color: var(--dh-ink-2); color: var(--dh-seg-on-ink); font-weight: 640; }
+/* the chosen filter keeps its weight (no reflow) and gets a 2px edge, so it reads as chosen next to a hovered one in light */
+.list-chip.on, .list-chip.on:hover { background: var(--dh-seg-on); border-color: var(--dh-ink-2); box-shadow: inset 0 0 0 1px var(--dh-ink-2); color: var(--dh-seg-on-ink); }
 .list-chip.on .count { color: inherit; opacity: .8; }
 
 .list-more { display: flex; justify-content: center; margin: var(--dh-4) 0 0; }
@@ -546,6 +547,5 @@ html { font-size: 16px; }
 /* no full-bleed band behind page headers: it overflowed the page by a scrollbar's width and was a one-off blue */
 .gov-band::before { display: none; }
 @media (min-width: 641px) { .gov-band { padding-block: var(--dh-5) 0; margin-block-end: var(--gv-section); } }
-.polls-head { margin-block-end: var(--gv-section); }
 /* section titles carry no network-blue edge */
 .gov-section-title, .gov-section-head h2 { border-inline-start: 0; padding-inline-start: 0; }
