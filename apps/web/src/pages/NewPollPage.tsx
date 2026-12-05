@@ -27,10 +27,10 @@ export function NewPollPage() {
   const { openSheet } = useAuth();
   return (
     <section className="page-narrow polls poll-new" aria-labelledby="new-poll-title">
-      <p className="crumbs">
+      <p className="crumbs dh-crumbs">
         <Link to="/polls">‹ Masternode polls</Link>
       </p>
-      <h1 id="new-poll-title">New masternode poll</h1>
+      <h1 className="dh-page-header__title" id="new-poll-title">New masternode poll</h1>
       {avail.phase === 'checking' ? (
         <p className="muted" aria-busy="true">
           <span className="spinner" aria-hidden="true" /> Checking Platform for masternode polls…
@@ -42,7 +42,7 @@ export function NewPollPage() {
       ) : !session ? (
         <div className="vempty" data-testid="new-poll-signin">
           <p>Sign in with the identity that asks the question. It pays for the poll from its Platform credits.</p>
-          <button type="button" className="btn" onClick={() => openSheet('choose')}>
+          <button type="button" className="btn dh-btn" onClick={() => openSheet('choose')}>
             Sign in
           </button>
         </div>
@@ -114,7 +114,7 @@ function PollForm() {
 
   return (
     <div className="form poll-form" data-testid="new-poll-form">
-      <fieldset className="seg">
+      <fieldset className="seg dh-seg profile-switch">
         <legend className="visually-hidden">Kind of poll</legend>
         {(
           [
@@ -122,8 +122,8 @@ function PollForm() {
             ['mc', 'Multiple choice'],
           ] as const
         ).map(([k, label]) => (
-          <label key={k} className={kind === k ? 'on' : undefined}>
-            <input type="radio" name="poll-kind" checked={kind === k} onChange={() => (setKind(k), setConfirming(false))} data-testid={`new-poll-kind-${k}`} />
+          <label key={k} className={kind === k ? 'on' : undefined} aria-current={kind === k ? 'true' : undefined}>
+            <input className="dh-sr" type="radio" name="poll-kind" checked={kind === k} onChange={() => (setKind(k), setConfirming(false))} data-testid={`new-poll-kind-${k}`} />
             {label}
           </label>
         ))}
@@ -205,7 +205,7 @@ function PollForm() {
               </div>
             ))}
             {mc.choices.length < MAX_CHOICES && (
-              <button type="button" className="btn btn-s" onClick={() => setMc({ ...mc, choices: [...mc.choices, { ...EMPTY_CHOICE }] })}>
+              <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={() => setMc({ ...mc, choices: [...mc.choices, { ...EMPTY_CHOICE }] })}>
                 Add another choice
               </button>
             )}
@@ -215,7 +215,7 @@ function PollForm() {
         </>
       )}
 
-      <section className="panel poll-cost" aria-labelledby="poll-cost-title" data-testid="new-poll-cost">
+      <section className="panel dh-card poll-cost" aria-labelledby="poll-cost-title" data-testid="new-poll-cost">
         <h2 id="poll-cost-title" className="panel-title">
           What it costs
         </h2>
@@ -235,15 +235,15 @@ function PollForm() {
         </p>
         {short && <WriteError error={`Your identity needs about ${formatCredits(need)} available for this.`} needsTopUp />}
         {locked ? null : !confirming ? (
-          <button type="button" className="btn btn-primary" onClick={review} disabled={!!busy} data-testid="new-poll-review">
+          <button type="button" className="btn dh-btn btn-primary dh-btn--primary" onClick={review} disabled={!!busy} data-testid="new-poll-review">
             Review
           </button>
         ) : (
           <div className="cvote-acts">
-            <button type="button" className="btn btn-primary" onClick={() => void submit()} disabled={!!busy} data-testid="new-poll-send">
+            <button type="button" className="btn dh-btn btn-primary dh-btn--primary" onClick={() => void submit()} disabled={!!busy} data-testid="new-poll-send">
               {busy ?? `Pay ${formatDash(cost)} and ask`}
             </button>
-            <button type="button" className="btn" onClick={() => setConfirming(false)} disabled={!!busy}>
+            <button type="button" className="btn dh-btn" onClick={() => setConfirming(false)} disabled={!!busy}>
               Back
             </button>
           </div>

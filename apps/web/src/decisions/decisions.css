@@ -37,7 +37,7 @@
 .pcard .prow-title {
   overflow-wrap: anywhere;
 }
-.polls .list-head .btn {
+.polls .polls-head .btn {
   margin-block-start: var(--s-1, 0.25rem);
 }
 .polls-seg {
