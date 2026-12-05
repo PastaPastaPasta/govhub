@@ -78,6 +78,14 @@ test.describe('create a proposal (fixtures)', () => {
 
     // Review: Core's checks on the exact bytes, the JSON, then lock
     await expect(page.getByTestId('p-core-ok')).toContainText("Passes Dash Core's proposal checks");
+    // the data box says what it is and that nothing needs copying, before it is opened
+    const data = page.getByTestId('p-data-details');
+    await expect(data.locator('summary')).toHaveText('Show the proposal data Dash Core checksAdvanced · read-only, nothing to enter or copy');
+    await data.locator('summary').click();
+    await expect(data.locator('summary')).toContainText('Hide the proposal data');
+    await expect(data).toContainText("You don't need to copy or keep it.");
+    await expect(data).toContainText('the backup file you save in the next step contains it');
+    await expect(data.getByRole('button', { name: 'Copy the proposal data' })).toBeVisible();
     const json = await page.getByTestId('p-json').textContent();
     expect(JSON.parse(json!)).toMatchObject({ name: 'govhub-wizard-demo', payment_address: 'XdWkmFKNosQvS1iPdof7SVme5Gd2GDsa62', payment_amount: 12.5, type: 1 });
     expect(Object.keys(JSON.parse(json!))).toEqual(['end_epoch', 'name', 'payment_address', 'payment_amount', 'start_epoch', 'type', 'url']);

@@ -276,6 +276,74 @@
 .pw-details[open] > summary {
   margin-block-end: var(--s-2);
 }
+/* reference info, not a field: a disclosure link while closed, a shaded panel once open */
+.pw-ref > summary {
+  list-style: none;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.5rem;
+  align-items: baseline;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding: var(--s-1) 0;
+  border-radius: var(--radius-s);
+}
+.pw-ref > summary::-webkit-details-marker {
+  display: none;
+}
+.pw-ref > summary::before {
+  content: '';
+  grid-row: 1;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-inline-end: 2px solid var(--accent-ink);
+  border-block-end: 2px solid var(--accent-ink);
+  transform: translateY(-0.15rem) rotate(-45deg);
+  transition: transform 0.15s;
+}
+.pw-ref[open] > summary::before {
+  transform: translateY(-0.25rem) rotate(45deg);
+}
+.pw-ref-l {
+  color: var(--accent-ink);
+  font-weight: 600;
+  font-size: var(--t-s);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.pw-ref > summary:hover .pw-ref-l {
+  text-decoration-thickness: 2px;
+}
+.pw-ref-sub {
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+.pw-ref-body {
+  margin-block-start: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  background: var(--sunk);
+  border-radius: var(--radius-l);
+}
+.pw-ref-body .pw-code {
+  background: var(--surface);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pw-ref > summary::before {
+    transition: none;
+  }
+}
+.pw-data-help p,
+.pw-data-help ul {
+  margin: 0 0 var(--s-2);
+}
+.pw-data-help ul {
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 0.25rem;
+}
 .pw-code {
   margin: var(--s-2) 0;
   padding: var(--s-2) var(--s-3);
