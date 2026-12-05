@@ -139,7 +139,7 @@ function Start({ drafts, demo, onOpen, onNew, onRestored, onDiscard }: StartProp
     // a new node each time, so the same name twice is announced twice
     setDiscarded((p) => ({ text: gone ? `Discarded “${draftName(d)}”.` : `“${draftName(d)}” was already discarded.`, n: (p?.n ?? 0) + 1 }));
     // the button that had focus is gone: continue from the list, or from "Start a new proposal" once it is empty
-    requestAnimationFrame(() => (drafts.length > 1 ? continueRef.current : newRef.current)?.focus());
+    requestAnimationFrame(() => (continueRef.current ?? newRef.current)?.focus());
   };
   const restore = async (f: File) => {
     setError(null);
