@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from './context.tsx';
 import { useLeaveWarning } from './leaveWarning.ts';
+import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
 import { Qr } from './Qr.tsx';
 import { RecoverLink } from './RecoverLink.tsx';
 import { errorText, formatDashNumber, formatDuffs, plainErrorText } from './runtime.ts';
@@ -103,6 +104,8 @@ export function FundingPanel(p: FundingPanelProps) {
     errorBox = <TooSmall error={error} offerTopUp={p.kind === 'create' && error.canTopUp} wallet={p.wallet} problem={recoverError} initialId={lastTarget} onTopUp={startRecovery} onPayAgain={payAgain} />;
   else if (error instanceof KeyConflictError && p.kind === 'create')
     errorBox = <TooSmall error={error} offerTopUp wallet={p.wallet} problem={recoverError} initialId={lastTarget} onTopUp={startRecovery} />;
+  // a tab older than the current deploy: retrying fetches the same missing code, only a reload helps
+  else if (error && isStaleChunkError(error)) errorBox = <ErrorBox text={STALE_TEXT} retry={reloadNow} retryLabel="Reload" onRecover={closeSheet} />;
   else if (error) errorBox = <ErrorBox text={(recoverError ? `${recoverError} ` : '') + plainErrorText(error)} retry={retry} onRecover={closeSheet} />;
 
   if (fresh !== null) return <FundingPanel key={fresh} {...p} identityIndex={fresh} />;
@@ -335,7 +338,7 @@ function TooSmall(p: {
   );
 }
 
-function ErrorBox({ text, retry, onRecover }: { text: string; retry(): void; onRecover(): void }) {
+function ErrorBox({ text, retry, retryLabel = 'Try again', onRecover }: { text: string; retry(): void; retryLabel?: string; onRecover(): void }) {
   return (
     <div className="auth-error" role="alert">
       <p>{text}</p>
@@ -343,8 +346,8 @@ function ErrorBox({ text, retry, onRecover }: { text: string; retry(): void; onR
       <p className="small">
         On another device, or if this keeps failing: <RecoverLink onClick={onRecover}>Recover funds</RecoverLink> finds the payment from your recovery phrase alone.
       </p>
-      <button type="button" className="btn" onClick={retry}>
-        Try again
+      <button type="button" className="btn" onClick={retry} data-testid="funding-retry">
+        {retryLabel}
       </button>
     </div>
   );
