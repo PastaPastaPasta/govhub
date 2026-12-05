@@ -88,17 +88,19 @@ export function PollsPage() {
   const avail = usePollsAvailable(src);
   return (
     <section aria-labelledby="polls-title" className="list-section contests polls">
-      <div className="list-head">
-        <h1 id="polls-title">Masternode polls</h1>
-        <p className="muted contests-intro">
+      <header className="dh-page-header gov-band polls-head">
+        <h1 className="dh-page-header__title" id="polls-title">Masternode polls</h1>
+        <p className="dh-page-header__lede contests-intro">
           Questions anyone can put to the masternodes on Dash Platform: a yes or no, or a choice among answers. Masternodes vote with their voting keys, and an evonode’s vote counts 4 times. A result is a signal: nothing on the network acts on it.
         </p>
         {avail.phase === 'yes' && (
-          <Link className="btn" to="/polls/new" data-testid="polls-new">
-            New poll
-          </Link>
+          <div className="dh-page-header__actions">
+            <Link className="btn dh-btn" to="/polls/new" data-testid="polls-new">
+              New poll
+            </Link>
+          </div>
         )}
-      </div>
+      </header>
       {avail.phase === 'checking' ? (
         <p className="muted center pad" aria-busy="true">
           <span className="spinner" aria-hidden="true" /> Checking Platform for masternode polls…
@@ -133,15 +135,13 @@ function PollLists({ src }: { src: DecisionSource }) {
     );
   return (
     <>
-      <fieldset className="seg polls-seg" data-testid="polls-filter">
-        <legend className="visually-hidden">Show</legend>
+      <div className="dh-seg polls-seg" role="group" aria-label="Show" data-testid="polls-filter">
         {SHOWS.map((s) => (
-          <label key={s.id} className={show === s.id ? 'on' : undefined}>
-            <input type="radio" name="polls-show" checked={show === s.id} onChange={() => pick(s.id)} />
+          <button key={s.id} type="button" aria-pressed={show === s.id} onClick={() => pick(s.id)}>
             {s.label}
-          </label>
+          </button>
         ))}
-      </fieldset>
+      </div>
       {/* a new source (profile, data mode) starts every list afresh */}
       {show === 'open' ? (
         <OpenList key={sourceKey(src)} src={src} nowMs={nowMs} totalPower={totalPower} />
@@ -326,7 +326,7 @@ function MineList({ src, nowMs, totalPower }: { src: DecisionSource; nowMs: numb
     return (
       <div className="vempty" data-testid="polls-mine-signin">
         <p>Sign in to see the polls you asked.</p>
-        <button type="button" className="btn" onClick={() => openSheet('choose')}>
+        <button type="button" className="btn dh-btn" onClick={() => openSheet('choose')}>
           Sign in
         </button>
       </div>

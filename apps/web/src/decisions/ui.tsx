@@ -127,7 +127,7 @@ export function PollCard({ poll, state, endsAt, nowMs, totalPower, comments }: {
         </h3>
       </div>
       <div className="crow-status">
-        <span className={`tag ptag-${tag.tone}`} data-testid="poll-status">
+        <span className={`tag dh-badge ptag-${tag.tone}`} data-testid="poll-status">
           {tag.text}
         </span>
         {when !== null && <p className="small muted">{when > nowMs ? `Ends ${formatDate(when / 1000)}` : `Ended ${formatDate(when / 1000)}`}</p>}
@@ -172,7 +172,7 @@ function YesNoSummary({ poll, state, totalPower, nowMs }: { poll: YesNoPoll; sta
 /** The calm "not yet" state: the network does not run masternode polls yet (it is read again every few minutes). */
 export function PollsNotYet({ network }: { network: string }) {
   return (
-    <div className="panel polls-soon" data-testid="polls-not-yet">
+    <div className="panel dh-card polls-soon" data-testid="polls-not-yet">
       <h2>Masternode polls arrive with Dash Platform 5.1 on {network}</h2>
       <p>
         Masternode polls are questions anyone can put to the masternodes: a yes or no, or a choice among several answers. They come with Platform protocol version 15, which {network} has not
