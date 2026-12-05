@@ -1,7 +1,7 @@
 // A tab opened before a deploy asks for code chunks the new deploy no longer has ("Failed to fetch dynamically imported module").
 // Reloading loads the new build, and everything worth keeping survives it: proposals in progress and payments live in localStorage.
-// Sign-ins do not (their keys are kept in memory only, session/tabShare.ts), so a signed-out tab reloads by itself, once, and a
-// signed-in one says what happened and offers the reload instead of signing the user out unasked.
+// Sign-ins do not (their keys are kept in memory only, session/tabShare.ts), nor does a recovery phrase being created in the sign-in
+// sheet, so only an idle signed-out tab reloads by itself, once; otherwise the tab says what happened and offers the reload.
 import { useSyncExternalStore } from 'react';
 
 const STALE_CHUNK = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS|Loading (?:CSS )?chunk [^ ]+ failed/i;
@@ -11,26 +11,45 @@ const GUARD_MS = 60_000;
 
 export const STALE_TEXT = 'This page is out of date: govhub was updated while it was open. Reload the page to continue. Your progress is saved in this browser.';
 
+const message = (e: unknown): string =>
+  e instanceof Error ? `${e.name}: ${e.message}` : typeof e === 'string' ? e : String((e as { message?: unknown } | null)?.message ?? '');
+
 export function isStaleChunkError(e: unknown): boolean {
-  const m = e instanceof Error ? `${e.name}: ${e.message}` : typeof e === 'string' ? e : String((e as { message?: unknown } | null)?.message ?? '');
-  return STALE_CHUNK.test(m);
+  return STALE_CHUNK.test(message(e));
 }
 
-let signedIn = false;
+/**
+ * Whether the failed chunk is really gone (a deploy replaced it), not just unreachable (offline, a network blip): Chrome and Firefox
+ * name the URL, which then answers 404 (or the Pages 404 page). Safari does not name it; there the browser's online flag decides.
+ */
+export async function chunkIsGone(e: unknown, fetcher: typeof fetch = fetch, online = () => navigator.onLine !== false): Promise<boolean> {
+  const url = message(e).match(/https?:\/\/[^\s'"]+?\.(?:js|css|mjs)\b/)?.[0];
+  if (!url) return online();
+  try {
+    const r = await fetcher(url, { method: 'HEAD', cache: 'no-store' });
+    return r.status === 404 || (r.ok && (r.headers.get('content-type') ?? '').includes('text/html'));
+  } catch {
+    return false;
+  }
+}
+
+let busy = false;
+let reloading = false;
 let stale = false;
 const subs = new Set<() => void>();
 
-/** Kept up to date by the layout: whether reloading now would sign someone out. */
-export function setStaleSignedIn(v: boolean): void {
-  signedIn = v;
+/** Kept up to date by the layout: whether reloading now would lose something held in memory (a sign-in, an open sign-in sheet). */
+export function setStaleBusy(v: boolean): void {
+  busy = v;
 }
 
 /** Reloads unless this tab already reloaded for a stale chunk within the last minute. False: it did, or storage is blocked. */
-export function reloadOnce(storage: Pick<Storage, 'getItem' | 'setItem'> = sessionStorage, now = Date.now(), reload = () => location.reload()): boolean {
+export function reloadOnce(storage?: Pick<Storage, 'getItem' | 'setItem'>, now = Date.now(), reload = () => location.reload()): boolean {
   try {
-    const last = Number(storage.getItem(RELOADED_AT));
+    const s = storage ?? sessionStorage;
+    const last = Number(s.getItem(RELOADED_AT));
     if (last && now - last < GUARD_MS) return false;
-    storage.setItem(RELOADED_AT, String(now));
+    s.setItem(RELOADED_AT, String(now));
   } catch {
     return false;
   }
@@ -48,12 +67,22 @@ export function reloadNow(): void {
   location.reload();
 }
 
-/** A stale chunk was seen: reload by itself when nobody is signed in, else show the reload notice. */
+/** A stale chunk was seen: reload by itself when nothing would be lost, else show the reload notice. */
 export function staleChunkSeen(): void {
-  if (!signedIn && reloadOnce()) return;
+  if (reloading) return;
+  if (!busy && reloadOnce()) {
+    reloading = true;
+    return;
+  }
   if (stale) return;
   stale = true;
   for (const f of subs) f();
+}
+
+/** A failed import: acts only once the chunk is confirmed gone (a network blip is left to the caller's own Try again). */
+export function failedImport(e: unknown): void {
+  if (!isStaleChunkError(e)) return;
+  void chunkIsGone(e).then((gone) => gone && staleChunkSeen());
 }
 
 export function useStaleChunk(): boolean {
@@ -66,10 +95,8 @@ export function useStaleChunk(): boolean {
   );
 }
 
-/** Vite reports every failed dynamic import or preload as `vite:preloadError`; anything else that escapes shows as a rejection. */
+/** Vite reports every failed dynamic import or preload as `vite:preloadError` (the error in `payload`); others show as rejections. */
 export function installStaleChunkHandlers(win: Window = window): void {
-  win.addEventListener('vite:preloadError', () => staleChunkSeen());
-  win.addEventListener('unhandledrejection', (e) => {
-    if (isStaleChunkError(e.reason)) staleChunkSeen();
-  });
+  win.addEventListener('vite:preloadError', (e) => failedImport((e as Event & { payload?: unknown }).payload));
+  win.addEventListener('unhandledrejection', (e) => failedImport(e.reason));
 }

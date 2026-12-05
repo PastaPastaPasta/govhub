@@ -3797,3 +3797,15 @@ details.learn > summary:hover,
   text-underline-offset: 3px;
 }
 
+/* code that could not load after a deploy: a calm notice, not an error the user caused */
+.stale-box {
+  max-inline-size: 44rem;
+  margin: var(--s-4) auto;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+}
+.stale-box p {
+  margin: 0 0 var(--s-2);
+}

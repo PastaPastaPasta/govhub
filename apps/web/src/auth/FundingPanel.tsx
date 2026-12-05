@@ -105,7 +105,14 @@ export function FundingPanel(p: FundingPanelProps) {
   else if (error instanceof KeyConflictError && p.kind === 'create')
     errorBox = <TooSmall error={error} offerTopUp wallet={p.wallet} problem={recoverError} initialId={lastTarget} onTopUp={startRecovery} />;
   // a tab older than the current deploy: retrying fetches the same missing code, only a reload helps
-  else if (error && isStaleChunkError(error)) errorBox = <ErrorBox text={STALE_TEXT} retry={reloadNow} retryLabel="Reload" onRecover={closeSheet} />;
+  else if (error && isStaleChunkError(error)) {
+    // a reload clears this panel (and a new recovery phrase, or the sign-in): say what comes back and what does not
+    const after =
+      p.kind === 'create'
+        ? ' Reloading clears this panel: keep your recovery phrase, then after reloading use Recover funds with it to find any payment you made.'
+        : ' Reloading may sign you out: sign in again, then open this again; a payment you already made is found again.';
+    errorBox = <ErrorBox text={STALE_TEXT + after} retry={retry} onRecover={closeSheet} reload />;
+  }
   else if (error) errorBox = <ErrorBox text={(recoverError ? `${recoverError} ` : '') + plainErrorText(error)} retry={retry} onRecover={closeSheet} />;
 
   if (fresh !== null) return <FundingPanel key={fresh} {...p} identityIndex={fresh} />;
@@ -338,7 +345,7 @@ function TooSmall(p: {
   );
 }
 
-function ErrorBox({ text, retry, retryLabel = 'Try again', onRecover }: { text: string; retry(): void; retryLabel?: string; onRecover(): void }) {
+function ErrorBox({ text, retry, reload = false, onRecover }: { text: string; retry(): void; reload?: boolean; onRecover(): void }) {
   return (
     <div className="auth-error" role="alert">
       <p>{text}</p>
@@ -346,9 +353,16 @@ function ErrorBox({ text, retry, retryLabel = 'Try again', onRecover }: { text: 
       <p className="small">
         On another device, or if this keeps failing: <RecoverLink onClick={onRecover}>Recover funds</RecoverLink> finds the payment from your recovery phrase alone.
       </p>
-      <button type="button" className="btn" onClick={retry} data-testid="funding-retry">
-        {retryLabel}
-      </button>
+      <div className="form-actions">
+        {reload && (
+          <button type="button" className="btn" onClick={reloadNow} data-testid="funding-reload">
+            Reload
+          </button>
+        )}
+        <button type="button" className={reload ? 'btn btn-quiet' : 'btn'} onClick={retry} data-testid="funding-retry">
+          Try again
+        </button>
+      </div>
     </div>
   );
 }

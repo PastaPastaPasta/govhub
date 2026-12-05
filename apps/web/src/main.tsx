@@ -24,17 +24,18 @@ import { MasternodesPage } from './pages/MasternodesPage.tsx';
 import { MyVotesPage } from './pages/MyVotesPage.tsx';
 import { KeyringProvider } from './voting/KeyringContext.tsx';
 import { installStaleChunkHandlers } from './lib/staleChunk.ts';
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
+import { retryLazy } from './lib/retryLazy.tsx';
 
 // The wizard brings key derivation and transaction building (@govhub/auth): loaded when it is opened.
-const NewProposalPage = lazy(() => import('./pages/NewProposalPage.tsx').then((m) => ({ default: m.NewProposalPage })));
+const NewProposalPage = retryLazy(() => import('./pages/NewProposalPage.tsx').then((m) => ({ default: m.NewProposalPage })));
 // Username contests: loaded when /names is opened.
-const ContestsPage = lazy(() => import('./pages/ContestsPage.tsx').then((m) => ({ default: m.ContestsPage })));
-const ContestPage = lazy(() => import('./pages/ContestPage.tsx').then((m) => ({ default: m.ContestPage })));
+const ContestsPage = retryLazy(() => import('./pages/ContestsPage.tsx').then((m) => ({ default: m.ContestsPage })));
+const ContestPage = retryLazy(() => import('./pages/ContestPage.tsx').then((m) => ({ default: m.ContestPage })));
 // Masternode polls: loaded when /polls is opened.
-const PollsPage = lazy(() => import('./pages/PollsPage.tsx').then((m) => ({ default: m.PollsPage })));
-const PollPage = lazy(() => import('./pages/PollPage.tsx').then((m) => ({ default: m.PollPage })));
-const NewPollPage = lazy(() => import('./pages/NewPollPage.tsx').then((m) => ({ default: m.NewPollPage })));
+const PollsPage = retryLazy(() => import('./pages/PollsPage.tsx').then((m) => ({ default: m.PollsPage })));
+const PollPage = retryLazy(() => import('./pages/PollPage.tsx').then((m) => ({ default: m.PollPage })));
+const NewPollPage = retryLazy(() => import('./pages/NewPollPage.tsx').then((m) => ({ default: m.NewPollPage })));
 
 /** Starts downloading evo-sdk (big WASM chunk) once the first paint is done, in live mode only. */
 function SdkWarmup() {

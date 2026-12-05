@@ -543,15 +543,29 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
       {error && (
         <div className="auth-error" role="alert" data-testid="p-pay-error">
           <p>{error}</p>
-          {!view && <p className="small">The payment address and QR code appear once this page is watching the Dash network for your payment. Nothing has been paid.</p>}
+          {!view && (
+            <p className="small">
+              The payment address and QR code appear once this page is watching the Dash network for your payment.
+              {f.state === 'awaiting-deposit' && !f.deposits.length && !f.tx
+                ? ' Nothing has been paid from this page. If you sent money to this address in an earlier visit, it is found as soon as the page reconnects.'
+                : ' Your payment was already recorded and is picked up again as soon as the page reconnects.'}
+            </p>
+          )}
           <p className="muted small">
             {stale
-              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked).'
+              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked). If govhub was not updated, a network problem can look the same: try again.'
               : 'Progress is saved. Trying again continues where it stopped; the fee is never paid twice.'}
           </p>
-          <button type="button" className="btn" onClick={stale ? reloadNow : retry} data-testid="p-pay-retry">
-            {stale ? 'Reload' : 'Try again'}
-          </button>
+          <div className="form-actions">
+            {stale && (
+              <button type="button" className="btn" onClick={reloadNow} data-testid="p-pay-reload">
+                Reload
+              </button>
+            )}
+            <button type="button" className={stale ? 'btn btn-quiet' : 'btn'} onClick={retry} data-testid="p-pay-retry">
+              Try again
+            </button>
+          </div>
         </div>
       )}
       <details className="pw-details">

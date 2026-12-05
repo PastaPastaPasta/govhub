@@ -1,7 +1,7 @@
 // A tab older than the current deploy: its missing code chunks are recognised in every browser's wording, and the automatic reload
 // happens once, never in a loop.
 import { describe, expect, it, vi } from 'vitest';
-import { isStaleChunkError, reloadOnce } from './staleChunk.ts';
+import { chunkIsGone, isStaleChunkError, reloadOnce } from './staleChunk.ts';
 
 function memStorage() {
   const m = new Map<string, string>();
@@ -45,4 +45,21 @@ describe('stale chunks', () => {
     expect(reloadOnce(blocked, 1, reload)).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it('acts only when the chunk is really gone, not on a network blip', async () => {
+    const e = new TypeError('Failed to fetch dynamically imported module: https://gov.dashhq.org/assets/watch-BICwK73i.js');
+    const answer = (status: number, type = 'text/javascript') => (async () => new Response(null, { status, headers: { 'content-type': type } })) as unknown as typeof fetch;
+    expect(await chunkIsGone(e, answer(404))).toBe(true);
+    // the Pages 404 page served with 200 by some caches is HTML, not code
+    expect(await chunkIsGone(e, answer(200, 'text/html; charset=utf-8'))).toBe(true);
+    expect(await chunkIsGone(e, answer(200))).toBe(false);
+    const offline = (async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+    expect(await chunkIsGone(e, offline)).toBe(false);
+    // Safari names no URL: the online flag decides
+    expect(await chunkIsGone(new TypeError('Importing a module script failed.'), offline, () => true)).toBe(true);
+    expect(await chunkIsGone(new TypeError('Importing a module script failed.'), offline, () => false)).toBe(false);
+  });
 });
+

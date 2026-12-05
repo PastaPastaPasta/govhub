@@ -40,10 +40,27 @@ test.describe('stale code chunks after a deploy', () => {
     page.on('load', () => loads++);
     await goCreateInApp(page);
     await expect(page.getByTestId('stale-banner')).toContainText('govhub was updated.');
-    await expect(page.getByTestId('stale-banner')).toContainText('you will need to sign in again');
+    await expect(page.getByTestId('stale-banner')).toContainText('you may need to sign in again');
     await expect(page.getByTestId('page-error')).toContainText('Reload the page to continue');
     await page.waitForTimeout(1500);
     expect(loads).toBe(0);
     await expect(page.getByTestId('session-button')).not.toHaveText('Sign in');
   });
+
+  test('a network blip is not an update: no reload, no banner, and trying again works', async ({ page }) => {
+    await gotoFixtures(page, '/');
+    let down = true;
+    await page.route(CHUNK, (r) => (down ? r.abort('internetdisconnected') : r.continue()));
+    let loads = 0;
+    page.on('load', () => loads++);
+    await goCreateInApp(page);
+    await expect(page.getByTestId('page-error')).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(loads).toBe(0);
+    await expect(page.getByTestId('stale-banner')).toHaveCount(0);
+    down = false;
+    await page.getByTestId('page-error').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('p-signed-out')).toBeVisible();
+  });
 });
+

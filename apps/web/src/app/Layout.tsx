@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { retryLazy } from '../lib/retryLazy.tsx';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { configParamUrl, DAMAGED_CONFIG, fetchConfig, PROFILES, readInlineConfig, registryDiff, registryRows, saveErrorText, type Registry } from '../config/registry.ts';
 import { useAuth } from '../auth/context.tsx';
@@ -8,11 +9,11 @@ import { useApp } from './context.tsx';
 import { PRIVACY_DOC_URL } from '../pages/AboutPage.tsx';
 import { WALLET_SESSION_ENDED_TEXT } from '../session/keyDisabled.ts';
 import { useForum } from './forum.tsx';
-import { isStaleChunkError, reloadNow, setStaleSignedIn, STALE_TEXT, useStaleChunk } from '../lib/staleChunk.ts';
-import { errText } from '../lib/format.ts';
+import { reloadNow, setStaleBusy, useStaleChunk } from '../lib/staleChunk.ts';
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
 
 // The sign-in sheet (BIP39 wordlist, BIP32, HPKE, tx building) loads when it is first opened.
-const AuthSheet = lazy(() => import('../auth/AuthSheet.tsx').then((m) => ({ default: m.AuthSheet })));
+const AuthSheet = retryLazy(() => import('../auth/AuthSheet.tsx').then((m) => ({ default: m.AuthSheet })));
 
 function LazyAuthSheet() {
   const { sheet } = useAuth();
@@ -20,9 +21,11 @@ function LazyAuthSheet() {
   const [loaded, setLoaded] = useState(false);
   if (sheet && !loaded) setLoaded(true);
   return loaded ? (
-    <Suspense fallback={null}>
-      <AuthSheet />
-    </Suspense>
+    <ErrorBoundary what="sign-in panel">
+      <Suspense fallback={null}>
+        <AuthSheet />
+      </Suspense>
+    </ErrorBoundary>
   ) : null;
 }
 
@@ -236,13 +239,15 @@ export function WalletSessionEnded() {
 /** A deploy happened while this tab was open and its code is gone: reload (a signed-out tab already reloaded by itself). */
 function StaleBanner() {
   const signedIn = !!useForum().session;
-  useEffect(() => setStaleSignedIn(signedIn), [signedIn]);
+  // an open sign-in sheet may hold a new recovery phrase or a pairing in memory: a reload would lose it too
+  const busy = signedIn || !!useAuth().sheet;
+  useEffect(() => setStaleBusy(busy), [busy]);
   if (!useStaleChunk()) return null;
   return (
     <div className="banner banner-empty" role="alert" data-testid="stale-banner">
       <p className="banner-text">
         <b>govhub was updated.</b> Reload to continue. Your proposals in progress and payments are saved in this browser
-        {signedIn ? '; you will need to sign in again.' : '.'}
+        {signedIn ? '; you may need to sign in again.' : '.'}
       </p>
       <div className="banner-actions">
         <button type="button" className="btn btn-primary btn-s" onClick={reloadNow} data-testid="stale-reload">
@@ -251,38 +256,6 @@ function StaleBanner() {
       </div>
     </div>
   );
-}
-
-/** A page whose code could not be loaded: a stale chunk says to reload; anything else can be tried again. */
-class PageBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
-  override state = { error: null as unknown };
-  static getDerivedStateFromError(error: unknown) {
-    return { error };
-  }
-  override render() {
-    const { error } = this.state;
-    if (error === null) return this.props.children;
-    // a stale chunk: the banner above carries the one Reload button
-    if (isStaleChunkError(error)) {
-      return (
-        <section className="page-narrow">
-          <p className="muted" data-testid="page-error">
-            {STALE_TEXT}
-          </p>
-        </section>
-      );
-    }
-    return (
-      <section className="page-narrow">
-        <p className="error" role="alert" data-testid="page-error">
-          This page could not be shown ({errText(error)}).
-        </p>
-        <button type="button" className="btn" onClick={() => this.setState({ error: null })}>
-          Try again
-        </button>
-      </section>
-    );
-  }
 }
 
 function ModeBanner() {
@@ -396,9 +369,9 @@ export function Layout() {
       <ModeBanner />
       <StaleBanner />
       <main id="main" className="main">
-        <PageBoundary key={loc.pathname}>
+        <ErrorBoundary what="page" resetKey={loc.pathname}>
           <Outlet />
-        </PageBoundary>
+        </ErrorBoundary>
       </main>
       <footer className="footer">
         <div className="footer-inner">
