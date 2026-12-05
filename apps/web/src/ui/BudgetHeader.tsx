@@ -12,7 +12,7 @@ import { budgetView, countNames, proposalHref } from '../lib/view.ts';
 function BudgetTitle({ children, id, lede }: { children: ReactNode; id?: string; lede?: ReactNode }) {
   return <div className="dh-page-header__row">
     <div className="dh-page-header__text"><h1 id={id} className="dh-page-header__title">{children}</h1>{lede && <p className="dh-page-header__lede">{lede}</p>}</div>
-    <div className="dh-page-header__actions"><Link to="/create" className="dh-btn dh-btn--secondary">New proposal</Link></div>
+    <div className="dh-page-header__actions"><Link to="/create" className="dh-btn dh-btn--secondary" data-testid="nav-create">New proposal</Link></div>
   </div>;
 }
 
