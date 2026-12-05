@@ -233,6 +233,10 @@ describe('saves from a tab that fell behind', () => {
     const deposited = at(d, { deposits: [dep] });
     expect(staleSaveProblem(deposited, d, unlockDraft(at(d, {})))).toMatch(/arrived in another tab/);
     expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [dep, { ...dep, vout: 1 }] }))).toBeNull();
+    // the same number of payments, but not the same ones: still refused
+    expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [{ ...dep, txid: 'ab'.repeat(32) }] }))).toMatch(/arrived in another tab/);
+    // a payment moved from deposits to late deposits is still there
+    expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [], lateDeposits: [dep] }))).toBeNull();
   });
 
   it("lets through the deposit runner's own reset after the network refused its fee transaction", () => {

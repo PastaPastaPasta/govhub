@@ -174,7 +174,9 @@ export function unlockDraft(d: ProposalDraft): ProposalDraft {
   return { ...rest, editStep: 2, ...(shown ? { retiredDeposits: [...(d.retiredDeposits ?? []), shown] } : {}) };
 }
 
-const depositEvidence = (d: ProposalDraft): number => (d.payment?.funding?.deposits.length ?? 0) + (d.payment?.funding?.lateDeposits?.length ?? 0);
+/** Every payment seen at the deposit address, as txid:vout. */
+const depositOutputs = (d: ProposalDraft): Set<string> =>
+  new Set([...(d.payment?.funding?.deposits ?? []), ...(d.payment?.funding?.lateDeposits ?? [])].map((o) => `${o.txid}:${o.vout}`));
 
 /**
  * Why a save of `next` (made from this tab's `cur`) must be refused because the stored copy moved on in another tab or window, or
@@ -190,7 +192,8 @@ export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraf
   const reset = !!sf && !!nf && nf.address === sf.address && (nf.rejected?.length ?? 0) > (sf.rejected?.length ?? 0);
   if (reset) return null;
   if (collateralTxid(stored) && !collateralTxid(next)) return 'This proposal was paid in another tab or window.';
-  if (depositEvidence(next) < depositEvidence(stored)) return 'A payment for this proposal arrived in another tab or window.';
+  const seen = depositOutputs(next);
+  for (const o of depositOutputs(stored)) if (!seen.has(o)) return 'A payment for this proposal arrived in another tab or window.';
   return null;
 }
 
