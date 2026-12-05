@@ -217,14 +217,17 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
       onDiscard();
     } catch (e) {
       setError(`It can't be discarded: ${(e as Error).message}.`);
+      // the Discard button that had focus may be gone now
+      requestAnimationFrame(() => keepRef.current?.focus());
     }
   };
   const askRef = useRef<HTMLButtonElement>(null);
+  const openRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
   useEffect(() => {
     if (asking) keepRef.current?.focus();
-    else if (back.current) askRef.current?.focus();
+    else if (back.current) (askRef.current ?? openRef.current)?.focus();
     back.current = false;
   }, [asking]);
   const cancel = () => {
@@ -240,7 +243,7 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
   return (
     <li data-testid="p-draft" data-draft={d.id}>
       <div className="pw-draft-row">
-        <button type="button" className="choice" onClick={onOpen}>
+        <button type="button" ref={openRef} className="choice" onClick={onOpen}>
           <b>{name}</b>
           <span className="small muted" id={metaId}>
             {STAGE_TEXT[draftStage(d)]}
@@ -291,11 +294,13 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
             </p>
           )}
           <div className="form-actions">
-            <button type="button" className="btn btn-s btn-danger" onClick={confirm} data-testid="p-discard-yes">
-              Discard
-            </button>
+            {canDiscard(d) && (
+              <button type="button" className="btn btn-s btn-danger" onClick={confirm} data-testid="p-discard-yes">
+                Discard
+              </button>
+            )}
             <button type="button" ref={keepRef} className="btn btn-s" onClick={cancel} data-testid="p-discard-no">
-              Keep it
+              {canDiscard(d) ? 'Keep it' : 'OK'}
             </button>
           </div>
         </div>

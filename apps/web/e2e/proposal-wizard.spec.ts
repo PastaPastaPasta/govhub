@@ -382,5 +382,35 @@ test.describe('create a proposal (fixtures)', () => {
     await expect(page.getByTestId('p-draft')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+
+  test('a discard refused because money arrived meanwhile says why and keeps keyboard focus', async ({ page }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'money-arrives');
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await expect(page.getByTestId('p-deposit-address')).toBeVisible();
+    await page.getByRole('link', { name: '← All proposals in progress' }).click();
+    await page.getByRole('button', { name: 'Discard money-arrives' }).click();
+    await expect(page.getByTestId('p-discard-confirm')).toContainText('If you sent money to its payment address, keep it instead');
+    // another tab recorded a payment before the confirm
+    await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith('govhub.proposalDraft.'))!;
+      const d = JSON.parse(localStorage.getItem(k)!);
+      d.payment.funding.deposits = [{ txid: 'cd'.repeat(32), vout: 0, value: '150000000', confirmed: true }];
+      localStorage.setItem(k, JSON.stringify(d));
+    });
+    await page.getByTestId('p-discard-yes').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('p-discard-error')).toHaveText("It can't be discarded: money for it is on its way, so it is kept.");
+    await expect(page.getByTestId('p-discard-yes')).toHaveCount(0);
+    await expect(page.getByTestId('p-discard-no')).toHaveText('OK');
+    await expect(page.getByTestId('p-discard-no')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('p-discard-confirm')).toHaveCount(0);
+    await expect(page.getByTestId('p-draft').filter({ hasText: 'money-arrives' }).locator('button.choice')).toBeFocused();
+    await expect(page.getByTestId('p-discard')).toHaveCount(0);
+  });
 });
 
