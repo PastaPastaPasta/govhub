@@ -3809,3 +3809,17 @@ details.learn > summary:hover,
 .stale-box p {
   margin: 0 0 var(--s-2);
 }
+
+/* targets of "Write the description": clear of the sticky top bar when scrolled to */
+.post-editor,
+.describe-guide,
+.claim-panel {
+  scroll-margin-block-start: 6rem;
+}
+.describe-guide p {
+  margin: 0;
+}
+.describe-guide .form-actions {
+  margin-block-start: var(--s-2);
+}
+

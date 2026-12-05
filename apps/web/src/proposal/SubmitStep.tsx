@@ -336,11 +336,12 @@ function Live({ draft }: { draft: ProposalDraft }) {
           <b>{lock.name}</b> is on the network and on govhub. Masternodes can vote on it now.
         </p>
         <div className="vwin-actions">
-          <Link className="btn btn-s btn-primary" to={`/p/h/${lock.govHash}`} data-testid="p-view">
-            View it on govhub
-          </Link>
-          <Link className="btn btn-s" to={`/p/h/${lock.govHash}#ownership`} data-testid="p-claim">
+          {/* the owner's next step is the description voters read: it is the one primary action */}
+          <Link className="btn btn-s btn-primary" to={`/p/h/${lock.govHash}#describe`} data-testid="p-claim">
             Write the description
+          </Link>
+          <Link className="btn btn-s" to={`/p/h/${lock.govHash}`} data-testid="p-view">
+            View it on govhub
           </Link>
         </div>
         <p className="small muted">

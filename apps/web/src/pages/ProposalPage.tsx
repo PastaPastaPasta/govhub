@@ -1,10 +1,14 @@
 // /p/h/<govHash> (canonical) and /p/<name> (slug; duplicate names get a chooser). The page leads with what a reader wants: the ask,
 // whether it will be funded, the vote, the description and the discussion. Every check still runs (ui/trust/useProposalTrust.ts)
 // and adds up to one badge; its detail is in the "How do we know?" drawer.
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { urlClaimIdentity } from '@govhub/verify';
 import { useApp } from '../app/context.tsx';
+import { useForum } from '../app/forum.tsx';
+import { IdentityName } from '../ui/Identity.tsx';
+import { openSignIn } from '../ui/SignIn.tsx';
+import type { Ownership } from '../ui/Ownership.tsx';
 import { Discussion } from '../ui/Discussion.tsx';
 import { proposalOwner } from '../lib/social.ts';
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
@@ -190,8 +194,15 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   useEffect(() => {
     if (settled && claimPlace?.govHash !== p.govHash) setClaimPlace({ govHash: p.govHash, about: unclaimed });
   }, [settled, unclaimed, claimPlace, p.govHash]);
-  const claimAbout = claimPlace?.govHash === p.govHash ? claimPlace.about : null;
-  const claim = <ClaimPanel p={p} own={own} collateral={trust.collateral.verdict} />;
+  // `#describe` (the "proposal is live" card's "Write the description"): the owner gets the editor, open and focused; anyone else
+  // the step before it (sign in, accept the naming, or claim), next to where the description goes
+  const loc = useLocation();
+  const navigate = useNavigate();
+  const { session } = useForum();
+  const describe = loc.hash === '#describe';
+  const isOwner = !!session && !!ownerId && session.identityId === ownerId;
+  const claimAbout = describe && !isOwner ? true : claimPlace?.govHash === p.govHash ? claimPlace.about : null;
+  const claim = <ClaimPanel p={p} own={own} collateral={trust.collateral.verdict} describe={describe && !isOwner} />;
 
   const t = row.tally?.value;
   const active = p.endEpoch > now;
@@ -301,9 +312,18 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
 
           <section className="p-about" aria-labelledby="about-title">
             <h2 id="about-title">About this proposal</h2>
+            {/* first under the heading: what loads below (the description) never pushes it out of view */}
+            {describe && !isOwner && <DescribeGuide own={own} ownerId={ownerId} />}
             {ownerId && (
               <ErrorBoundary what="owner's description">
-                <OwnerPost govHash={p.govHash} ownerId={ownerId} post={post} trustLevel={trust.aggregate.level} />
+                <OwnerPost
+                  govHash={p.govHash}
+                  ownerId={ownerId}
+                  post={post}
+                  trustLevel={trust.aggregate.level}
+                  autoEdit={describe}
+                  onAutoEdit={() => navigate({ pathname: loc.pathname, search: loc.search, hash: '' }, { replace: true })}
+                />
               </ErrorBoundary>
             )}
             {!(post.state?.post && post.state.body !== null) && (
@@ -378,3 +398,62 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
     </article>
   );
 }
+
+/**
+ * Arrived to write the description but cannot yet: says what comes first, with that step right below it (or the sign-in). Accepting
+ * a naming takes focus itself (the button); otherwise this note does.
+ */
+function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | null }) {
+  const { session } = useForum();
+  const ref = useRef<HTMLDivElement>(null);
+  const named = own.verdict?.named ?? null;
+  const accepting = !!session && !!named && !named.accepted && named.identityId === session.identityId;
+  const key = own.loading ? 'loading' : !session ? 'signin' : accepting ? 'accept' : ownerId ? 'other' : 'claim';
+  useEffect(() => {
+    if (key === 'loading' || key === 'accept') return;
+    ref.current?.scrollIntoView({ block: 'center' });
+    ref.current?.focus({ preventScroll: true });
+  }, [key]);
+  return (
+    <div ref={ref} tabIndex={-1} className="notice-box describe-guide" data-testid="describe-guide" data-step={key}>
+      {key === 'loading' && <p className="muted">Checking who owns this proposal…</p>}
+      {key === 'signin' && (
+        <>
+          <p>
+            <b>To write the description, sign in as the proposal's owner</b>
+            {named ? (
+              <>
+                {' '}
+                (its link names <IdentityName id={named.identityId} />)
+              </>
+            ) : null}
+            . The editor opens here once you have.
+          </p>
+          <p className="form-actions">
+            <button type="button" className="btn btn-primary" onClick={openSignIn} data-testid="describe-signin">
+              Sign in
+            </button>
+          </p>
+        </>
+      )}
+      {key === 'accept' && (
+        <p>
+          <b>One step first: accept ownership below.</b> The proposal's link names your identity; once the acceptance is confirmed, the description editor opens here.
+        </p>
+      )}
+      {key === 'other' && ownerId && (
+        <p>
+          <b>Only the proposal's owner can write its description:</b> <IdentityName id={ownerId} />. Sign in as that identity to write it, or, if the proposal is yours and
+          this owner is not, publish a stronger claim below.
+        </p>
+      )}
+      {key === 'claim' && (
+        <p>
+          <b>Only the proposal's owner can write its description.</b> If you created it, claim it below with a signature from its payment address; the description editor
+          opens here once the claim is confirmed.
+        </p>
+      )}
+    </div>
+  );
+}
+

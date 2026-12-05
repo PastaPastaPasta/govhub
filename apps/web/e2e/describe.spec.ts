@@ -1,0 +1,62 @@
+// "Write the description" (the "proposal is live" card) lands on the description editor, open and focused, when the owner is signed
+// in; anyone else gets the one step before it (sign in, or claim), next to where the description goes, never the comment box.
+import { expect, test, type Page } from '@playwright/test';
+import { gotoFixtures, watchPage } from './helpers.ts';
+
+async function signInAs(page: Page, who: RegExp) {
+  await page.getByTestId('session-button').click();
+  await page.getByRole('button', { name: who }).click();
+  await expect(page.getByTestId('session-button')).not.toHaveText('Sign in');
+}
+
+const devProfile = (page: Page) =>
+  page.addInitScript(() => localStorage.setItem('govhub.registry.v2', JSON.stringify({ version: 2, profile: 'dev', overrides: {} })));
+
+test.describe('write the description', () => {
+  test('the owner lands in the editor, open and focused; signed out, the sign-in comes first', async ({ page }) => {
+    const errors = await watchPage(page);
+    await devProfile(page);
+    await page.goto('/p/dash-growth-q4-2026?fixtures=1#describe');
+    await expect(page.getByText('Demo data.', { exact: true })).toBeVisible();
+    const guide = page.getByTestId('describe-guide');
+    await expect(guide).toHaveAttribute('data-step', 'signin');
+    await expect(guide).toBeFocused();
+    await expect(guide).toContainText("To write the description, sign in as the proposal's owner");
+    await page.getByTestId('describe-signin').click();
+    await page.getByRole('button', { name: /Dash Growth team/ }).click();
+    const editor = page.getByTestId('post-editor');
+    await expect(editor).toBeVisible();
+    await expect(page.getByTestId('post-title')).toBeFocused();
+    await expect(page.getByTestId('describe-guide')).toHaveCount(0);
+    // the intent is used once: a reload does not open the editor again
+    expect(new URL(page.url()).hash).toBe('');
+    expect(errors).toEqual([]);
+  });
+
+  test('another identity is told who the owner is; on an unclaimed proposal the claim opens right there', async ({ page }) => {
+    await devProfile(page);
+    await gotoFixtures(page, '/p/dash-growth-q4-2026');
+    await signInAs(page, /^Alice$/);
+    await page.evaluate(() => (location.hash = '#describe'));
+    const guide = page.getByTestId('describe-guide');
+    await expect(guide).toHaveAttribute('data-step', 'other');
+    await expect(guide).toContainText("Only the proposal's owner can write its description");
+    await expect(page.getByTestId('post-editor')).toHaveCount(0);
+
+    await gotoFixtures(page, '/p/OrchardPay');
+    await signInAs(page, /^Alice$/);
+    await page.evaluate(() => (location.hash = '#describe'));
+    await expect(page.getByTestId('describe-guide')).toHaveAttribute('data-step', 'claim');
+    const panel = page.getByRole('region', { name: 'About this proposal' }).getByTestId('claim-panel');
+    await expect(panel).toHaveAttribute('open', '');
+    await expect(page.getByLabel('Post comment')).not.toBeFocused();
+  });
+
+  test('the in-page button opens the editor focused as well', async ({ page }) => {
+    await devProfile(page);
+    await gotoFixtures(page, '/p/dash-growth-q4-2026');
+    await signInAs(page, /Dash Growth team/);
+    await page.getByTestId('owner-post').getByRole('button', { name: 'Edit the description' }).click();
+    await expect(page.getByTestId('post-title')).toBeFocused();
+  });
+});
