@@ -90,6 +90,9 @@ test.describe('create a proposal (fixtures)', () => {
     const json = await page.getByTestId('p-json').textContent();
     expect(JSON.parse(json!)).toMatchObject({ name: 'govhub-wizard-demo', payment_address: 'XdWkmFKNosQvS1iPdof7SVme5Gd2GDsa62', payment_amount: 12.5, type: 1 });
     expect(Object.keys(JSON.parse(json!))).toEqual(['end_epoch', 'name', 'payment_address', 'payment_amount', 'start_epoch', 'type', 'url']);
+    // plain wording: confirming is the next step, not a problem to fix
+    await expect(page.getByTestId('p-lock')).toHaveText('Confirm details and continue to payment');
+    await expect(page.getByText('Next, these details are locked in for payment')).toBeVisible();
     await page.getByTestId('p-lock').click();
 
     // Pay: nothing before the backup
