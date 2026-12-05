@@ -546,7 +546,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
               ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked).'
               : 'Progress is saved. Trying again continues where it stopped; the fee is never paid twice.'}
           </p>
-          <button type="button" className={stale ? 'btn btn-primary' : 'btn'} onClick={stale ? reloadNow : retry} data-testid="p-pay-retry">
+          <button type="button" className="btn" onClick={stale ? reloadNow : retry} data-testid="p-pay-retry">
             {stale ? 'Reload' : 'Try again'}
           </button>
         </div>

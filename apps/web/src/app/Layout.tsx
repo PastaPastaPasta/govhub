@@ -262,14 +262,23 @@ class PageBoundary extends Component<{ children: ReactNode }, { error: unknown }
   override render() {
     const { error } = this.state;
     if (error === null) return this.props.children;
-    const stale = isStaleChunkError(error);
+    // a stale chunk: the banner above carries the one Reload button
+    if (isStaleChunkError(error)) {
+      return (
+        <section className="page-narrow">
+          <p className="muted" data-testid="page-error">
+            {STALE_TEXT}
+          </p>
+        </section>
+      );
+    }
     return (
       <section className="page-narrow">
         <p className="error" role="alert" data-testid="page-error">
-          {stale ? STALE_TEXT : `This page could not be shown (${errText(error)}).`}
+          This page could not be shown ({errText(error)}).
         </p>
-        <button type="button" className="btn btn-primary" onClick={stale ? reloadNow : () => this.setState({ error: null })}>
-          {stale ? 'Reload' : 'Try again'}
+        <button type="button" className="btn" onClick={() => this.setState({ error: null })}>
+          Try again
         </button>
       </section>
     );
