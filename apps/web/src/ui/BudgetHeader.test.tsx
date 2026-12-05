@@ -54,7 +54,12 @@ describe('BudgetHeader', () => {
     const fact = [...el.querySelectorAll('.budget-facts > div')].find(d => d.querySelector('dt')?.textContent === 'To pass')!;
     expect(fact.querySelector('dd')?.textContent).toContain('333 net yes votes');
     expect(fact.querySelector('dd')?.textContent).toContain('10% of all masternode votes');
-    expect(el.textContent).toContain('Proposal pages use the masternode-list read when available');
+    const how = el.querySelector('.budget-how')!;
+    expect(how.textContent).toContain('reach 10% of all masternode votes: 333 net yes votes this time');
+    expect(how.textContent).not.toMatch(/feed|weight|evonodes count/);
+    const tip = [...how.querySelectorAll('[title]')].find((t) => t.textContent?.includes('10% of all masternode votes'))!;
+    expect(tip.getAttribute('title')).toContain('333 of 3,330 masternode votes, estimated from the governance data service');
+    expect(tip.getAttribute('title')).toContain('A proposal page counts from the masternode list itself');
   });
   it('counts once the tallies are in', async () => expect(await inBudget(app({}))).toBe('1 of 3 proposals'));
   it('says it is counting while they are read', async () => expect(await inBudget(app({ talliesLoading: true }))).toContain('counting the votes'));
