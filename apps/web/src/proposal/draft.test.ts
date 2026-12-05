@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, coreCommands, draftStage, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -141,5 +141,68 @@ describe('deposit index', () => {
     expect(o.collateralTxid).toBe('ef'.repeat(32));
     expect(o.readme.join(' ')).toMatch(/DO NOT PAY AGAIN/);
     expect(o.commands.submit).toContain('ef'.repeat(32));
+  });
+});
+
+const funding = (state: string, extra: object = {}) =>
+  ({ address: 'yX', source: { kind: 'session', index: 0, identityId: 'BOB' }, network: 'mainnet', govHashRaw: 'x', refundAddress: 'y', deposits: [], state, v: 1, ...extra }) as never;
+
+describe('privacy: a draft belongs to the sign-in that started it', () => {
+  it('signed out, no draft is visible; signed in, only your own (and an ownerless old one)', () => {
+    const mine = newDraft('mainnet', 1, 'ALICE');
+    const theirs = newDraft('mainnet', 1, 'BOB');
+    const old = newDraft('mainnet', 1);
+    for (const d of [mine, theirs, old]) {
+      expect(draftVisibleTo(d, null)).toBe(false);
+      expect(draftVisibleTo(d, undefined)).toBe(false);
+    }
+    expect(draftVisibleTo(mine, 'ALICE')).toBe(true);
+    expect(draftVisibleTo(theirs, 'ALICE')).toBe(false);
+    expect(draftVisibleTo(old, 'ALICE')).toBe(true);
+  });
+
+  it('an old draft without an owner belongs to the identity it names, or its deposit key\'s', () => {
+    expect(draftOwner({ ...newDraft('mainnet'), identityId: 'BOB' })).toBe('BOB');
+    expect(draftOwner({ ...locked(), payment: { method: 'browser', funding: funding('awaiting-deposit') } })).toBe('BOB');
+    expect(draftVisibleTo({ ...newDraft('mainnet'), identityId: 'BOB' }, 'ALICE')).toBe(false);
+    expect(draftOwner({ ...newDraft('mainnet', 1, 'ALICE'), identityId: 'BOB' })).toBe('ALICE');
+  });
+
+  it("restoring a backup never replaces another owner's copy", () => {
+    const theirs = { ...locked(), owner: 'BOB' };
+    const merged = mergeDraft(theirs, { ...theirs, owner: 'ALICE' });
+    expect(merged.owner).toBe('ALICE');
+    expect(merged.id).not.toBe(theirs.id);
+    expect(mergeDraft(theirs, { ...theirs, payment: { method: 'core' } }).id).toBe(theirs.id);
+  });
+});
+
+describe('back from Pay the fee to Review', () => {
+  it('is open until a fee transaction exists', () => {
+    const d = locked();
+    expect(canUnlock(newDraft('mainnet'))).toBe(false);
+    expect(canUnlock(d)).toBe(true);
+    expect(canUnlock({ ...d, payment: { method: 'core' } })).toBe(true);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('awaiting-deposit') } })).toBe(true);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('building', { tx: { txid: 'ef'.repeat(32) } }) } })).toBe(false);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('broadcast') } })).toBe(false);
+    expect(canUnlock({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toBe(false);
+    // money already reached the deposit address (too little, or waiting for InstantSend): it is meant for these details
+    const dep = { txid: 'cd'.repeat(32), vout: 0, value: '50000000' };
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('awaiting-deposit', { deposits: [{ ...dep, confirmed: false }] }) } })).toBe(false);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('awaiting-deposit', { lateDeposits: [dep] }) } })).toBe(false);
+  });
+
+  it('drops the lock, the payment choice and the stale backup, and keeps what was typed', () => {
+    const d = { ...locked(), owner: 'ALICE', inputs: { ...newDraft('mainnet').inputs, name: 'draft-test' }, backup: { at: 1, milestone: 'deposit' as const }, payment: { method: 'browser' as const, funding: funding('awaiting-deposit') } };
+    const u = unlockDraft(d);
+    expect(draftStage(u)).toBe('edit');
+    expect(u.editStep).toBe(2);
+    expect(u.lock).toBeUndefined();
+    expect(u.payment).toBeUndefined();
+    expect(u.backup).toBeUndefined();
+    expect(u.inputs.name).toBe('draft-test');
+    expect(u.owner).toBe('ALICE');
+    expect(() => unlockDraft({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toThrow(/can no longer be changed/);
   });
 });

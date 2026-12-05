@@ -79,6 +79,8 @@ export interface ProposalDraft {
   updatedAt: number;
   /** The identity the govhub URL names (the signed-in one when it was chosen). */
   identityId?: string;
+  /** The signed-in identity that started it: only that sign-in sees or changes it in this browser. */
+  owner?: string;
   /** Made with demo data (`?fixtures=1`): its payment is simulated, so it never shows among the live network's proposals. */
   demo?: boolean;
   editStep: 0 | 1 | 2;
@@ -134,6 +136,38 @@ export function payNowProblem(lock: DraftLock, tip: number | null, now: number, 
   return null;
 }
 
+/** Who may see and change a draft: its owner, else (a draft from before owners) the identity it names or its deposit key's. */
+export function draftOwner(d: ProposalDraft): string | undefined {
+  const src = d.payment?.funding?.source;
+  return d.owner ?? d.identityId ?? (src?.kind === 'session' ? src.identityId : undefined);
+}
+
+/** A draft is private to its owner; signed out, none is. One from before owners that names nobody goes to the first sign-in that opens it. */
+export function draftVisibleTo(d: ProposalDraft, identityId: string | null | undefined): boolean {
+  if (!identityId) return false;
+  const owner = draftOwner(d);
+  return owner === undefined || owner === identityId;
+}
+
+/** Money seen at this draft's deposit address: it is meant for these exact details. */
+export const depositArrived = (d: ProposalDraft): boolean => !!(d.payment?.funding?.deposits.length || d.payment?.funding?.lateDeposits?.length);
+
+/**
+ * Whether the proposal can go back to Review (and be changed, which needs a new lock and a new backup): only while no fee
+ * transaction exists and no money reached the deposit address. A fee transaction may be on the network and commits to this exact
+ * proposal; a deposit is meant for it, and dropping the record would lose track of where the money is.
+ */
+export function canUnlock(d: ProposalDraft): boolean {
+  return !!d.lock && !collateralTxid(d) && d.payment?.funding?.state !== 'broadcast' && !depositArrived(d);
+}
+
+/** Back to Review: the lock, the payment choice (no money moved) and the backup (it held the old lock) are dropped. */
+export function unlockDraft(d: ProposalDraft): ProposalDraft {
+  if (!canUnlock(d)) throw new Error('the fee is paid or on its way: this proposal can no longer be changed');
+  const { lock: _l, payment: _p, backup: _b, ...rest } = d;
+  return { ...rest, editStep: 2 };
+}
+
 export function draftStage(d: ProposalDraft): DraftStage {
   if (!d.lock) return 'edit';
   if (!d.payment?.txid) return 'pay';
@@ -144,9 +178,9 @@ const STAGE_ORDER: DraftStage[] = ['edit', 'pay', 'submit', 'done'];
 
 export const emptyInputs = (): DraftInputs => ({ name: '', paymentAddress: '', amount: '', urlMode: 'govhub', customUrl: '', firstSuperblock: null, payments: 1 });
 
-export function newDraft(network: CoreNetwork, now = Date.now()): ProposalDraft {
+export function newDraft(network: CoreNetwork, now = Date.now(), owner?: string): ProposalDraft {
   const id = bytesToHex(crypto.getRandomValues(new Uint8Array(8)));
-  return { v: 1, id, network, createdAt: now, updatedAt: now, editStep: 0, inputs: emptyInputs() };
+  return { v: 1, id, network, createdAt: now, updatedAt: now, editStep: 0, inputs: emptyInputs(), ...(owner ? { owner } : {}) };
 }
 
 // ---- storage ---------------------------------------------------------------------------------------------------------------------
@@ -298,6 +332,8 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
 /** Which of two copies of the same draft to keep: the one further along (a backup can be older than this browser's copy, or newer). */
 export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft): ProposalDraft {
   if (!local) return imported;
+  // another owner's copy is never replaced or shown: the import becomes a draft of its own
+  if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...imported, id: newDraft(imported.network).id };
   if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...imported, id: newDraft(imported.network).id };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return imported;
