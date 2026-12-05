@@ -13,7 +13,7 @@ import { Qr } from '../auth/Qr.tsx';
 import { errText } from '../lib/format.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { CopyButton } from '../ui/vote/common.tsx';
-import { backupFile, backupMilestone, draftStore, feeUnit, nextDepositIndex, payNowProblem, type BackupMilestone, type ProposalDraft } from './draft.ts';
+import { backupFile, backupMilestone, canUnlock, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
 import { demoDepositKey, demoDepositSource, type CollateralCheck, type WizardServices } from './services.ts';
 
 export interface PayProps {
@@ -97,11 +97,17 @@ export function PayStep({ draft, commit, services }: PayProps) {
           Don't pay for this proposal: {problem} Nothing has been paid. Start a new proposal (it is free until you pay) with later dates.
         </p>
         <BackupBox draft={draft} commit={commit} />
+        <BackToReview draft={draft} commit={commit} />
       </div>
     );
   }
   return (
     <div className="pw-form" data-testid="p-pay">
+      {canUnlock(draft) && (
+        <p className="notice-box small" data-testid="p-pay-final">
+          After you pay, the proposal can't be edited. To change anything, go back to Review now.
+        </p>
+      )}
       <BackupBox draft={draft} commit={commit} />
       <section className={`pw-methods${ready ? '' : ' pw-locked'}`} aria-labelledby="pw-pay-title" aria-disabled={!ready}>
         <h3 id="pw-pay-title">Pay the fee</h3>
@@ -128,6 +134,71 @@ export function PayStep({ draft, commit, services }: PayProps) {
           </button>
         )}
       </section>
+      <BackToReview draft={draft} commit={commit} />
+    </div>
+  );
+}
+
+/**
+ * Back to Review while no fee transaction exists. Once a deposit address was shown, or Dash Core may have paid, it asks first: money
+ * may already be on its way for these exact details.
+ */
+function BackToReview({ draft, commit }: Pick<PayProps, 'draft' | 'commit'>) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const open = canUnlock(draft);
+  const funding = draft.payment?.funding;
+  const risky = !!funding || draft.payment?.method === 'core';
+  const back = () => {
+    setError(null);
+    try {
+      commit(unlockDraft);
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+  return (
+    <div className="pw-back" data-testid="p-pay-back-box">
+      {asking && open && (
+        <div className="notice-box small" role="alert" data-testid="p-pay-back-confirm">
+          <p>
+            {funding ? (
+              <>
+                Only go back if you have not sent anything to <span className="break">{funding.address}</span>. Money sent there is not lost (Settings → Recover funds returns it), but
+                it would not pay for the changed proposal.
+              </>
+            ) : (
+              <>Only go back if you have not run the gobject prepare command: once it has run, the fee is paid for these exact details.</>
+            )}{' '}
+            Going back also needs a new backup.
+          </p>
+          <div className="form-actions">
+            <button type="button" className="btn btn-s" onClick={back} data-testid="p-pay-back-confirm-yes">
+              Go back to Review
+            </button>
+            <button type="button" className="btn btn-s btn-quiet" onClick={() => setAsking(false)}>
+              Stay here
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="error small">{error}</p>}
+      {!(asking && open) && (
+        <div className="form-actions">
+          <button type="button" className="btn" disabled={!open} onClick={() => (risky ? setAsking(true) : back())} data-testid="p-pay-back">
+            Back
+          </button>
+          {!open && (
+            <span className="muted small" data-testid="p-pay-back-locked">
+              {collateralTxid(draft) || draft.payment?.funding?.state === 'broadcast'
+                ? 'The fee transaction exists and commits to these exact details, so they can no longer be changed.'
+                : depositArrived(draft)
+                  ? 'Money arrived at the deposit address for these exact details, so they can no longer be changed here. To start over instead, Settings → Recover funds returns it.'
+                  : null}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -275,7 +346,16 @@ function BrowserPay({ draft, commit, services }: PayProps) {
         signal: ac.signal,
         guard: () => problemRef.current(),
         onUpdate: (v) => !ac.signal.aborted && setView(v),
-        save: (r) => void commitRef.current((d) => ({ ...d, payment: { ...d.payment!, funding: structuredClone(r) } })),
+        // throws (so nothing is broadcast) once the proposal went back to Review: a fee for the old details must not be paid
+        save: (r) =>
+          void commitRef.current((d) => {
+            // another tab may have taken it back to Review: the stored copy must still be this lock and this deposit
+            const stored = draftStore(localStorage).load(d.id) ?? d;
+            for (const x of [d, stored]) {
+              if (x.lock?.govHashRaw !== r.govHashRaw || x.payment?.funding?.address !== r.address) throw new Error('the proposal was changed; this payment was stopped');
+            }
+            return { ...d, payment: { ...d.payment!, funding: structuredClone(r) } };
+          }),
       })
       .then(({ txid }) => {
         if (!ac.signal.aborted) commitRef.current((d) => ({ ...d, payment: { ...d.payment!, txid } }));

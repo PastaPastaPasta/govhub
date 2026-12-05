@@ -9,10 +9,11 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, draftStage, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, draftOwner, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
 import { demoServices, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
+import { openSignIn } from '../ui/SignIn.tsx';
 import '../voting/voting.css';
 import '../proposal/proposal.css';
 
@@ -26,9 +27,13 @@ export function NewProposalPage() {
   const store = useMemo(() => draftStore(localStorage), []);
   const [params, setParams] = useSearchParams();
   const id = params.get('d');
+  const me = useForum().session?.identityId ?? null;
+  const { restoring } = useAuth();
   const [nonce, setNonce] = useState(0);
-  const drafts = useMemo(() => store.list(network), [store, network, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
-  const draft = id ? (drafts.find((d) => d.id === id) ?? store.load(id)) : null;
+  // drafts are private to the sign-in that started them: signed out, none is listed or opened
+  const drafts = useMemo(() => store.list(network).filter((d) => draftVisibleTo(d, me)), [store, network, nonce, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  const found = id ? (drafts.find((d) => d.id === id) ?? store.load(id)) : null;
+  const draft = found && draftVisibleTo(found, me) ? found : null;
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
     store.save(d);
@@ -36,6 +41,18 @@ export function NewProposalPage() {
     setParams({ d: d.id });
   };
 
+  if (!me) return <SignedOut restoring={restoring} opening={!!id} />;
+  if (id && found && !draft) {
+    return (
+      <section className="page-narrow" data-testid="p-not-yours">
+        <h1>Create a proposal</h1>
+        <p className="notice-box">This proposal in progress belongs to another sign-in. Sign in with the identity that started it to continue it.</p>
+        <p className="small">
+          <Link to="/create">← Your proposals in progress</Link>
+        </p>
+      </section>
+    );
+  }
   if (draft && draft.network !== network) {
     return (
       <section className="page-narrow">
@@ -50,12 +67,42 @@ export function NewProposalPage() {
         drafts={drafts}
         demo={services.demo}
         onOpen={(d) => setParams({ d: d.id })}
-        onNew={() => adopt({ ...newDraft(network), ...(services.demo ? { demo: true } : {}) })}
-        onRestored={(d) => adopt(mergeDraft(store.load(d.id), d))}
+        onNew={() => adopt({ ...newDraft(network, Date.now(), me), ...(services.demo ? { demo: true } : {}) })}
+        onRestored={(d) => adopt(mergeDraft(store.load(d.id), { ...d, owner: me }))}
       />
     );
   }
-  return <Wizard key={draft.id} initial={draft} services={services} onChange={() => setNonce((n) => n + 1)} />;
+  return <Wizard key={`${draft.id}:${me}`} initial={draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
+}
+
+/** Signed out: proposals in progress are private, so none is shown; starting or continuing one needs a sign-in. */
+function SignedOut({ restoring, opening }: { restoring: boolean; opening: boolean }) {
+  const { params } = useApp();
+  if (restoring) {
+    return (
+      <section className="page-narrow pw" data-testid="p-restoring">
+        <p className="muted">
+          <span className="spinner" aria-hidden="true" /> Signing in…
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section className="page-narrow pw" aria-labelledby="pw-title" data-testid="p-signed-out">
+      <h1 id="pw-title">Create a proposal</h1>
+      <p className="pw-lede">Ask the Dash treasury to fund your work. Masternodes vote on proposals; those with enough yes votes are paid at each {superblockPhrase(params)}.</p>
+      <CostSummary />
+      <p className="notice-box">
+        {opening ? 'Sign in to continue this proposal.' : 'Sign in to start a proposal or continue one.'} Proposals in progress are private to the sign-in that started them, and
+        they stay hidden while you are signed out.
+      </p>
+      <div className="form-actions">
+        <button type="button" className="btn btn-primary btn-l" onClick={openSignIn} data-testid="p-signin">
+          Sign in
+        </button>
+      </div>
+    </section>
+  );
 }
 
 const STAGE_TEXT = { edit: 'Being written', pay: 'Fee not paid yet', submit: 'Paid; being submitted', done: 'Live' } as const;
@@ -133,7 +180,7 @@ function Start({ drafts, demo, onOpen, onNew, onRestored }: { drafts: ProposalDr
   );
 }
 
-function Wizard({ initial, services, onChange }: { initial: ProposalDraft; services: WizardServices; onChange(): void }) {
+function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft; owner: string; services: WizardServices; onChange(): void }) {
   const store = useMemo(() => draftStore(localStorage), []);
   const { session } = useForum();
   const [draft, setDraft] = useState(initial);
@@ -142,7 +189,22 @@ function Wizard({ initial, services, onChange }: { initial: ProposalDraft; servi
   /** Applies `f` to the latest draft and saves it synchronously; throws when it could not be saved (callers then stop). */
   const commit = useCallback(
     (f: (d: ProposalDraft) => ProposalDraft): ProposalDraft => {
-      const next = { ...f(ref.current), updatedAt: Date.now() };
+      // the owner is written out (a draft from before owners is claimed by the sign-in that changes it)
+      const cur = ref.current;
+      const next = { ...f({ ...cur, owner: cur.owner ?? draftOwner(cur) ?? owner }), updatedAt: Date.now() };
+      // another tab or window may have moved on: never take over another owner's draft, and never drop a fee transaction or a
+      // deposit (another tab paid) by saving an older copy
+      const stored = store.load(next.id);
+      const refuse = (why: string) => {
+        setSaveError(`${why} Reload the page to continue.`);
+        throw new Error(why);
+      };
+      const problem = staleSaveProblem(stored, cur, next);
+      if (problem) refuse(problem);
+      // a deposit address another tab showed stays reserved even when this save drops it
+      const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
+      const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));
+      if (dropped.length) next.retiredDeposits = [...(next.retiredDeposits ?? []), ...dropped];
       try {
         store.save(next);
       } catch (e) {
@@ -155,7 +217,7 @@ function Wizard({ initial, services, onChange }: { initial: ProposalDraft; servi
       onChange();
       return next;
     },
-    [store, onChange],
+    [store, onChange, owner],
   );
   const plan = usePlan(draft);
   const stage = draftStage(draft);

@@ -10,6 +10,28 @@ async function signInAs(page: Page, who: RegExp) {
   await expect(page.getByTestId('session-button')).not.toHaveText('Sign in');
 }
 
+async function signOut(page: Page) {
+  await page.getByTestId('session-button').click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByTestId('session-button')).toHaveText('Sign in');
+}
+
+/** Details, payments and review of a custom-URL proposal, up to the lock (step 4). */
+async function toPayStep(page: Page, name: string) {
+  await page.getByTestId('p-new').click();
+  await fillDetails(page, name);
+  await page.getByTestId('p-url-custom').check();
+  await page.getByTestId('p-url').fill(`https://forum.example.org/t/${name}`);
+  await page.getByTestId('p-next').click();
+  await page.getByTestId('p-amount').fill('1');
+  const first = page.getByTestId('p-first');
+  const v = await first.locator('option:not([disabled])').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean)[0]);
+  await first.selectOption(v!);
+  await page.getByTestId('p-next').click();
+  await page.getByTestId('p-lock').click();
+  await expect(page.getByTestId('p-pay')).toBeVisible();
+}
+
 async function fillDetails(page: Page, name: string) {
   await page.getByTestId('p-name').fill(name);
   await page.getByTestId('p-address').fill('XdWkmFKNosQvS1iPdof7SVme5Gd2GDsa62');
@@ -19,8 +41,13 @@ test.describe('create a proposal (fixtures)', () => {
   test('details → payments → review → backup → pay in the browser → relay submits → live; resume from the backup', async ({ page }, info) => {
     const errors = await watchPage(page);
     await gotoFixtures(page, '/create');
-    await expect(page.getByTestId('p-start')).toBeVisible();
+    // proposals in progress are private to a sign-in: signed out, there is nothing to start or continue
+    await expect(page.getByTestId('p-signed-out')).toBeVisible();
     await expect(page.getByTestId('p-cost')).toContainText('Cost: 1 DASH');
+    await expect(page.getByTestId('p-new')).toHaveCount(0);
+    await page.getByTestId('p-signin').click();
+    await page.getByRole('button', { name: /^Alice$/ }).click();
+    await expect(page.getByTestId('p-start')).toBeVisible();
     await page.getByTestId('p-new').click();
 
     // Details: Core's name rule and the address check, live
@@ -29,9 +56,6 @@ test.describe('create a proposal (fixtures)', () => {
     await expect(page.getByTestId('p-name-error')).toContainText('invalid characters');
     await fillDetails(page, 'govhub-wizard-demo');
     await expect(page.getByTestId('p-name-error')).toHaveCount(0);
-    // the govhub URL needs a sign-in
-    await expect(page.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();
-    await signInAs(page, /^Alice$/);
     await expect(page.getByTestId('p-url-preview')).toContainText('https://gov.dashhq.org/p/');
     await expect(page.getByTestId('p-url-preview')).toContainText('/govhub-wizard-demo');
     await page.getByTestId('p-next').click();
@@ -114,6 +138,7 @@ test.describe('create a proposal (fixtures)', () => {
       for (const k of Object.keys(localStorage)) if (k.startsWith('govhub.proposalDraft.')) localStorage.removeItem(k);
     });
     await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
     await expect(page.getByTestId('p-drafts')).toHaveCount(0);
     await page.getByTestId('p-restore-file').setInputFiles(paidPath);
     await expect(page.getByTestId('p-wizard')).toHaveAttribute('data-stage', /submit|done/);
@@ -125,6 +150,7 @@ test.describe('create a proposal (fixtures)', () => {
     t.draft.lock.time += 1;
     writeFileSync(tampered, JSON.stringify(t));
     await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
     await page.getByTestId('p-restore-file').setInputFiles(tampered);
     await expect(page.getByTestId('p-restore-error')).toContainText('altered');
 
@@ -134,6 +160,7 @@ test.describe('create a proposal (fixtures)', () => {
 
   test('pay with Dash Core: the exact prepare command, and a txid that does not pay this proposal is refused', async ({ page }) => {
     await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
     await page.getByTestId('p-new').click();
     await fillDetails(page, 'core-path-demo');
     await page.getByTestId('p-url-custom').check();
@@ -157,9 +184,140 @@ test.describe('create a proposal (fixtures)', () => {
   test('mobile width: the steps and fields fit', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
     await page.getByTestId('p-new').click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await expect(page.getByTestId('p-name')).toBeVisible();
+  });
+
+  test('after sign-out nothing in progress shows or can be changed; another sign-in never sees it', async ({ page }) => {
+    const errors = await watchPage(page);
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await page.getByTestId('p-new').click();
+    await fillDetails(page, 'alice-private-draft');
+    const url = page.url();
+    expect(url).toContain('?d=');
+
+    await signOut(page);
+    await expect(page.getByTestId('p-signed-out')).toBeVisible();
+    await expect(page.getByTestId('p-wizard')).toHaveCount(0);
+    await expect(page.getByTestId('p-name')).toHaveCount(0);
+    await expect(page.getByText('alice-private-draft')).toHaveCount(0);
+    // the list and a direct link stay closed too, also after a reload
+    await page.goto(url);
+    await expect(page.getByTestId('p-signed-out')).toBeVisible();
+    await expect(page.getByText('alice-private-draft')).toHaveCount(0);
+    await gotoFixtures(page, '/create');
+    await expect(page.getByTestId('p-drafts')).toHaveCount(0);
+    await expect(page.getByText('alice-private-draft')).toHaveCount(0);
+
+    // another identity in the same browser sees neither the list entry nor the draft behind the link
+    await signInAs(page, /Moderator/);
+    await expect(page.getByTestId('p-start')).toBeVisible();
+    await expect(page.getByText('alice-private-draft')).toHaveCount(0);
+    await page.goto(url);
+    await signInAs(page, /Moderator/);
+    await expect(page.getByTestId('p-not-yours')).toBeVisible();
+    await expect(page.getByTestId('p-name')).toHaveCount(0);
+    await expect(page.getByText('alice-private-draft')).toHaveCount(0);
+
+    // its owner gets it back
+    await signOut(page);
+    await signInAs(page, /^Alice$/);
+    await expect(page.getByTestId('p-name')).toHaveValue('alice-private-draft');
+    expect(errors).toEqual([]);
+  });
+
+  test('Pay the fee: Back to Review until the fee transaction exists, with a warning first once a way to pay started', async ({ page }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'back-to-review');
+    await expect(page.getByTestId('p-pay-final')).toHaveText("After you pay, the proposal can't be edited. To change anything, go back to Review now.");
+
+    // nothing started: straight back, with what was typed kept
+    await page.getByTestId('p-pay-back').click();
+    await expect(page.getByTestId('p-wizard')).toHaveAttribute('data-stage', 'edit');
+    await expect(page.getByTestId('p-review')).toContainText('back-to-review');
+    await page.getByTestId('p-lock').click();
+    await expect(page.getByTestId('p-pay')).toBeVisible();
+    // the old backup held the old lock: a new one is asked for
+    await expect(page.locator('#pw-backup-title')).toHaveText('First, save a backup');
+
+    // a deposit address was shown: asks first, then goes back
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await expect(page.getByTestId('p-deposit-address')).toBeVisible();
+    await page.getByTestId('p-pay-back').click();
+    await expect(page.getByTestId('p-pay-back-confirm')).toContainText('Only go back if you have not sent anything to');
+    await page.getByRole('button', { name: 'Stay here' }).click();
+    await expect(page.getByTestId('p-deposit-address')).toBeVisible();
+    await page.getByTestId('p-pay-back').click();
+    await page.getByTestId('p-pay-back-confirm-yes').click();
+    await expect(page.getByTestId('p-review')).toBeVisible();
+    await page.getByTestId('p-lock').click();
+
+    // once paid, there is no way back
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await page.getByTestId('p-demo-pay').click();
+    await expect(page.getByTestId('p-submit')).toBeVisible();
+    await expect(page.getByTestId('p-pay-back')).toHaveCount(0);
+    await expect(page.getByTestId('p-review')).toHaveCount(0);
+  });
+
+  test('two tabs: a stale tab never revives an old lock, and a deposit address another tab showed stays reserved', async ({ page, context }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'two-tabs');
+    const url = page.url();
+    const other = await context.newPage();
+    await gotoFixtures(other, `/create?${url.split('?')[1]!.replace(/&?fixtures=1/, '')}`);
+    await signInAs(other, /^Alice$/);
+    await expect(other.getByTestId('p-pay')).toBeVisible();
+
+    // tab 1 shows a deposit address; tab 2 (stale: no payment yet) goes back to Review
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    const shown = (await page.getByTestId('p-deposit-address').textContent())!.trim();
+    await other.getByTestId('p-pay-back').click();
+    await expect(other.getByTestId('p-review')).toBeVisible();
+    const stored = await other.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('govhub.proposalDraft.')).map((k) => JSON.parse(localStorage.getItem(k)!)));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].lock).toBeUndefined();
+    expect(stored[0].retiredDeposits).toEqual([shown]);
+
+    // tab 1 still holds the old lock: its next save is refused instead of bringing it back
+    await page.getByTestId('p-backup-download').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'changed in another tab or window' })).toBeVisible();
+    const after = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('govhub.proposalDraft.')).map((k) => JSON.parse(localStorage.getItem(k)!)));
+    expect(after[0].lock).toBeUndefined();
+  });
+
+  test('a save that would drop a deposit recorded elsewhere is refused, and Back stays blocked', async ({ page }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'stale-deposit');
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await expect(page.getByTestId('p-deposit-address')).toBeVisible();
+    // another tab recorded a payment to the deposit address
+    await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith('govhub.proposalDraft.'))!;
+      const d = JSON.parse(localStorage.getItem(k)!);
+      d.payment.funding.deposits = [{ txid: 'cd'.repeat(32), vout: 0, value: '50000000', confirmed: false }];
+      localStorage.setItem(k, JSON.stringify(d));
+    });
+    await page.getByTestId('p-pay-back').click();
+    await page.getByTestId('p-pay-back-confirm-yes').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'arrived in another tab or window' })).toBeVisible();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('govhub.proposalDraft.'))!)!));
+    expect(stored.lock).toBeDefined();
+    expect(stored.payment.funding.deposits).toHaveLength(1);
   });
 });

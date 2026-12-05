@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, coreCommands, draftStage, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -141,5 +141,120 @@ describe('deposit index', () => {
     expect(o.collateralTxid).toBe('ef'.repeat(32));
     expect(o.readme.join(' ')).toMatch(/DO NOT PAY AGAIN/);
     expect(o.commands.submit).toContain('ef'.repeat(32));
+  });
+});
+
+const funding = (state: string, extra: object = {}) =>
+  ({ address: 'yX', source: { kind: 'session', index: 0, identityId: 'BOB' }, network: 'mainnet', govHashRaw: 'x', refundAddress: 'y', deposits: [], state, v: 1, ...extra }) as never;
+
+describe('privacy: a draft belongs to the sign-in that started it', () => {
+  it('signed out, no draft is visible; signed in, only your own (and an ownerless old one)', () => {
+    const mine = newDraft('mainnet', 1, 'ALICE');
+    const theirs = newDraft('mainnet', 1, 'BOB');
+    const old = newDraft('mainnet', 1);
+    for (const d of [mine, theirs, old]) {
+      expect(draftVisibleTo(d, null)).toBe(false);
+      expect(draftVisibleTo(d, undefined)).toBe(false);
+    }
+    expect(draftVisibleTo(mine, 'ALICE')).toBe(true);
+    expect(draftVisibleTo(theirs, 'ALICE')).toBe(false);
+    expect(draftVisibleTo(old, 'ALICE')).toBe(true);
+  });
+
+  it('an old draft without an owner belongs to the identity it names, or its deposit key\'s', () => {
+    expect(draftOwner({ ...newDraft('mainnet'), identityId: 'BOB' })).toBe('BOB');
+    expect(draftOwner({ ...locked(), payment: { method: 'browser', funding: funding('awaiting-deposit') } })).toBe('BOB');
+    expect(draftVisibleTo({ ...newDraft('mainnet'), identityId: 'BOB' }, 'ALICE')).toBe(false);
+    expect(draftOwner({ ...newDraft('mainnet', 1, 'ALICE'), identityId: 'BOB' })).toBe('ALICE');
+  });
+
+  it("restoring a backup never replaces another owner's copy", () => {
+    const theirs = { ...locked(), owner: 'BOB' };
+    const merged = mergeDraft(theirs, { ...theirs, owner: 'ALICE' });
+    expect(merged.owner).toBe('ALICE');
+    expect(merged.id).not.toBe(theirs.id);
+    expect(mergeDraft(theirs, { ...theirs, payment: { method: 'core' } }).id).toBe(theirs.id);
+    // a deposit address reserved after Back stays reserved when an older backup is restored over it
+    const unlocked = { ...newDraft('mainnet', 1, 'ALICE'), retiredDeposits: ['yX'] };
+    const older = { ...locked(), id: unlocked.id, owner: 'ALICE' };
+    expect(mergeDraft(unlocked, older).retiredDeposits).toEqual(['yX']);
+    expect(mergeDraft(unlocked, older).lock).toBeDefined();
+  });
+});
+
+describe('back from Pay the fee to Review', () => {
+  it('is open until a fee transaction exists', () => {
+    const d = locked();
+    expect(canUnlock(newDraft('mainnet'))).toBe(false);
+    expect(canUnlock(d)).toBe(true);
+    expect(canUnlock({ ...d, payment: { method: 'core' } })).toBe(true);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('awaiting-deposit') } })).toBe(true);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('building', { tx: { txid: 'ef'.repeat(32) } }) } })).toBe(false);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('broadcast') } })).toBe(false);
+    expect(canUnlock({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toBe(false);
+    // money already reached the deposit address (too little, or waiting for InstantSend): it is meant for these details
+    const dep = { txid: 'cd'.repeat(32), vout: 0, value: '50000000' };
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('awaiting-deposit', { deposits: [{ ...dep, confirmed: false }] }) } })).toBe(false);
+    expect(canUnlock({ ...d, payment: { method: 'browser', funding: funding('awaiting-deposit', { lateDeposits: [dep] }) } })).toBe(false);
+  });
+
+  it('drops the lock, the payment choice and the stale backup, and keeps what was typed', () => {
+    const d = { ...locked(), owner: 'ALICE', inputs: { ...newDraft('mainnet').inputs, name: 'draft-test' }, backup: { at: 1, milestone: 'deposit' as const }, payment: { method: 'browser' as const, funding: funding('awaiting-deposit') } };
+    const u = unlockDraft(d);
+    expect(draftStage(u)).toBe('edit');
+    expect(u.editStep).toBe(2);
+    expect(u.lock).toBeUndefined();
+    expect(u.payment).toBeUndefined();
+    expect(u.backup).toBeUndefined();
+    expect(u.inputs.name).toBe('draft-test');
+    expect(u.owner).toBe('ALICE');
+    // the shown deposit address stays reserved: a late payment to it never funds the changed proposal
+    expect(u.retiredDeposits).toEqual(['yX']);
+    expect(nextDepositIndex([u], (i) => (i === 0 ? 'yX' : `a${i}`), 1)).toBe(1);
+    expect(unlockDraft({ ...u, lock: d.lock, payment: { method: 'browser', funding: funding('awaiting-deposit', { address: 'yZ' }) } }).retiredDeposits).toEqual(['yX', 'yZ']);
+    expect(() => unlockDraft({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toThrow(/can no longer be changed/);
+  });
+});
+
+describe('saves from a tab that fell behind', () => {
+  const dep = { txid: 'cd'.repeat(32), vout: 0, value: '150000000', confirmed: true };
+  const tx = { raw: '00', txid: 'ef'.repeat(32), feeDuffs: '1', changeDuffs: '0', burnDuffs: '100000000' };
+  const base = () => ({ ...locked(), owner: 'ALICE' });
+  const at = (d: ProposalDraft, f: object) => ({ ...d, payment: { method: 'browser' as const, funding: funding('awaiting-deposit', f) } });
+
+  it('passes when nothing moved on, and refuses another owner, a changed lock, a dropped fee transaction or deposit', () => {
+    const d = base();
+    expect(staleSaveProblem(null, d, d)).toBeNull();
+    expect(staleSaveProblem(d, d, { ...d, editStep: 2 })).toBeNull();
+    expect(staleSaveProblem({ ...d, owner: 'BOB' }, d, d)).toMatch(/another sign-in/);
+    expect(staleSaveProblem(unlockDraft(d), d, d)).toMatch(/changed in another tab/);
+    const paid = at(d, { deposits: [dep], tx, state: 'building' });
+    expect(staleSaveProblem(paid, d, at(d, {}))).toMatch(/paid in another tab/);
+    const deposited = at(d, { deposits: [dep] });
+    expect(staleSaveProblem(deposited, d, unlockDraft(at(d, {})))).toMatch(/arrived in another tab/);
+    expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [dep, { ...dep, vout: 1 }] }))).toBeNull();
+    // the same number of payments, but not the same ones: still refused
+    expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [{ ...dep, txid: 'ab'.repeat(32) }] }))).toMatch(/arrived in another tab/);
+    // a payment moved from deposits to late deposits is still there
+    expect(staleSaveProblem(deposited, deposited, at(d, { deposits: [], lateDeposits: [dep] }))).toBeNull();
+  });
+
+  it("lets through the deposit runner's own reset after the network refused its fee transaction", () => {
+    const d = base();
+    const built = at(d, { deposits: [dep], tx, state: 'building' });
+    const reset = at(d, { deposits: [], rejected: [tx.txid] });
+    expect(staleSaveProblem(built, built, reset)).toBeNull();
+    // after the reset the lists are empty until the address is scanned again, but Back stays closed
+    expect(canUnlock(reset)).toBe(false);
+    // a late deposit another tab recorded meanwhile is dropped by the reset (the rescan finds it again); Back still stays closed
+    const late = at(d, { deposits: [dep], tx, state: 'building', lateDeposits: [{ ...dep, vout: 1 }] });
+    expect(staleSaveProblem(late, built, reset)).toBeNull();
+    expect(canUnlock(reset)).toBe(false);
+    // a tab still holding a copy from before the payment can neither save over the reset nor go back
+    const before = at(d, {});
+    expect(staleSaveProblem(reset, before, { ...before, backup: { at: 1, milestone: 'deposit' } })).toMatch(/arrived in another tab/);
+    expect(staleSaveProblem(reset, before, unlockDraft(before))).toMatch(/arrived in another tab/);
+    // a stale copy that only lacks the transaction is no reset
+    expect(staleSaveProblem(built, built, at(d, { deposits: [] }))).toMatch(/paid in another tab/);
   });
 });

@@ -79,6 +79,8 @@ export interface ProposalDraft {
   updatedAt: number;
   /** The identity the govhub URL names (the signed-in one when it was chosen). */
   identityId?: string;
+  /** The signed-in identity that started it: only that sign-in sees or changes it in this browser. */
+  owner?: string;
   /** Made with demo data (`?fixtures=1`): its payment is simulated, so it never shows among the live network's proposals. */
   demo?: boolean;
   editStep: 0 | 1 | 2;
@@ -87,6 +89,8 @@ export interface ProposalDraft {
   /** When the backup file was last saved, and how far the payment was then (an earlier backup lacks what came after). */
   backup?: { at: number; milestone: BackupMilestone };
   payment?: DraftPayment;
+  /** Deposit addresses shown for an earlier lock (before going back to Review): never handed out again, a wallet may still pay them. */
+  retiredDeposits?: string[];
   submission?: DraftSubmission;
 }
 
@@ -134,6 +138,73 @@ export function payNowProblem(lock: DraftLock, tip: number | null, now: number, 
   return null;
 }
 
+/** Who may see and change a draft: its owner, else (a draft from before owners) the identity it names or its deposit key's. */
+export function draftOwner(d: ProposalDraft): string | undefined {
+  const src = d.payment?.funding?.source;
+  return d.owner ?? d.identityId ?? (src?.kind === 'session' ? src.identityId : undefined);
+}
+
+/** A draft is private to its owner; signed out, none is. One from before owners that names nobody goes to the first sign-in that opens it. */
+export function draftVisibleTo(d: ProposalDraft, identityId: string | null | undefined): boolean {
+  if (!identityId) return false;
+  const owner = draftOwner(d);
+  return owner === undefined || owner === identityId;
+}
+
+/**
+ * Money seen at this draft's deposit address: it is meant for these exact details. A fee transaction the network refused counts too:
+ * the runner then clears its record and scans the address again, so the money may be there while the lists are empty.
+ */
+export const depositArrived = (d: ProposalDraft): boolean => {
+  const f = d.payment?.funding;
+  return !!(f?.deposits.length || f?.lateDeposits?.length || f?.rejected?.length);
+};
+
+/**
+ * Whether the proposal can go back to Review (and be changed, which needs a new lock and a new backup): only while no fee
+ * transaction exists and no money reached the deposit address. A fee transaction may be on the network and commits to this exact
+ * proposal; a deposit is meant for it, and dropping the record would lose track of where the money is.
+ */
+export function canUnlock(d: ProposalDraft): boolean {
+  return !!d.lock && !collateralTxid(d) && d.payment?.funding?.state !== 'broadcast' && !depositArrived(d);
+}
+
+/**
+ * Back to Review: the lock, the payment choice (no money moved) and the backup (it held the old lock) are dropped. A deposit address
+ * already shown stays reserved, so a late payment to it never funds the changed proposal.
+ */
+export function unlockDraft(d: ProposalDraft): ProposalDraft {
+  if (!canUnlock(d)) throw new Error('the fee is paid or on its way: this proposal can no longer be changed');
+  const { lock: _l, payment: _p, backup: _b, ...rest } = d;
+  const shown = d.payment?.funding?.address;
+  return { ...rest, editStep: 2, ...(shown ? { retiredDeposits: [...(d.retiredDeposits ?? []), shown] } : {}) };
+}
+
+/** Every payment seen at the deposit address, as txid:vout. */
+const depositOutputs = (d: ProposalDraft): Set<string> =>
+  new Set([...(d.payment?.funding?.deposits ?? []), ...(d.payment?.funding?.lateDeposits ?? [])].map((o) => `${o.txid}:${o.vout}`));
+
+/**
+ * Why a save of `next` (made from this tab's `cur`) must be refused because the stored copy moved on in another tab or window, or
+ * null. The deposit runner's own reset after the network refused its fee transaction (same address, one more rejected txid, its
+ * transaction and deposits cleared) is not a stale save.
+ */
+export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraft, next: ProposalDraft): string | null {
+  if (!stored) return null;
+  if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
+  if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
+  const sf = stored.payment?.funding;
+  const nf = next.payment?.funding;
+  const reset = !!sf && !!nf && nf.address === sf.address && (nf.rejected?.length ?? 0) > (sf.rejected?.length ?? 0);
+  if (reset) return null;
+  if (collateralTxid(stored) && !collateralTxid(next)) return 'This proposal was paid in another tab or window.';
+  const seen = depositOutputs(next);
+  for (const o of depositOutputs(stored)) if (!seen.has(o)) return 'A payment for this proposal arrived in another tab or window.';
+  const refused = new Set(nf?.rejected ?? []);
+  if ((sf?.rejected ?? []).some((t) => !refused.has(t))) return 'A payment for this proposal arrived in another tab or window.';
+  return null;
+}
+
 export function draftStage(d: ProposalDraft): DraftStage {
   if (!d.lock) return 'edit';
   if (!d.payment?.txid) return 'pay';
@@ -144,9 +215,9 @@ const STAGE_ORDER: DraftStage[] = ['edit', 'pay', 'submit', 'done'];
 
 export const emptyInputs = (): DraftInputs => ({ name: '', paymentAddress: '', amount: '', urlMode: 'govhub', customUrl: '', firstSuperblock: null, payments: 1 });
 
-export function newDraft(network: CoreNetwork, now = Date.now()): ProposalDraft {
+export function newDraft(network: CoreNetwork, now = Date.now(), owner?: string): ProposalDraft {
   const id = bytesToHex(crypto.getRandomValues(new Uint8Array(8)));
-  return { v: 1, id, network, createdAt: now, updatedAt: now, editStep: 0, inputs: emptyInputs() };
+  return { v: 1, id, network, createdAt: now, updatedAt: now, editStep: 0, inputs: emptyInputs(), ...(owner ? { owner } : {}) };
 }
 
 // ---- storage ---------------------------------------------------------------------------------------------------------------------
@@ -298,14 +369,19 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
 /** Which of two copies of the same draft to keep: the one further along (a backup can be older than this browser's copy, or newer). */
 export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft): ProposalDraft {
   if (!local) return imported;
+  // another owner's copy is never replaced or shown: the import becomes a draft of its own
+  if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...imported, id: newDraft(imported.network).id };
   if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...imported, id: newDraft(imported.network).id };
+  // a deposit address shown before going back to Review stays reserved, whichever copy is kept
+  const retired = [...new Set([...(local.retiredDeposits ?? []), ...(imported.retiredDeposits ?? [])])];
+  const keep = (d: ProposalDraft): ProposalDraft => (retired.length ? { ...d, retiredDeposits: retired } : d);
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
-  if (rank(imported) > rank(local)) return imported;
-  if (rank(imported) < rank(local)) return local;
+  if (rank(imported) > rank(local)) return keep(imported);
+  if (rank(imported) < rank(local)) return keep(local);
   // same stage: a browser payment further along wins (it may hold the signed collateral)
   const fl = local.payment?.funding?.tx ? 1 : 0;
   const fi = imported.payment?.funding?.tx ? 1 : 0;
-  return fi > fl ? imported : local;
+  return keep(fi > fl ? imported : local);
 }
 
 /**
@@ -313,7 +389,11 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
  * devices with the same sign-in rarely pick the same address; past those, the next free one.
  */
 export function nextDepositIndex(drafts: readonly ProposalDraft[], addressAt: (index: number) => string, gap = 20, random = Math.random): number {
-  const used = new Set(drafts.map((d) => d.payment?.funding?.address).filter(Boolean));
+  const used = new Set<string>();
+  for (const d of drafts) {
+    if (d.payment?.funding?.address) used.add(d.payment.funding.address);
+    for (const a of Array.isArray(d.retiredDeposits) ? d.retiredDeposits : []) if (typeof a === 'string') used.add(a);
+  }
   const free = Array.from({ length: gap }, (_, i) => i).filter((i) => !used.has(addressAt(i)));
   if (free.length) return free[Math.floor(random() * free.length)]!;
   for (let i = gap; i < 10_000; i++) if (!used.has(addressAt(i))) return i;

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../app/context.tsx';
-import { draftStage, draftStore, type ProposalDraft } from './draft.ts';
+import { useForum } from '../app/forum.tsx';
+import { draftStage, draftStore, draftVisibleTo, type ProposalDraft } from './draft.ts';
 
 const RELOAD_EVERY_MS = 60_000;
 /** A proposal goes live about 15 minutes after its fee and is listed a few minutes later; past this, stop waiting for it here. */
@@ -17,17 +18,21 @@ export function pendingDrafts(drafts: readonly ProposalDraft[], listed: Readonly
 export function PendingProposals() {
   const { gov, source, mode, reload } = useApp();
   const active = gov.active.data;
+  const me = useForum().session?.identityId ?? null;
   const pending = useMemo(() => {
     // nothing to compare with until the list has loaded; demo data never has the user's proposals
     if (!active || mode === 'fixtures') return [];
     let drafts: ProposalDraft[] = [];
     try {
-      drafts = draftStore(localStorage).list(source.coreNetwork);
+      // only the signed-in identity's own: proposals in progress are private until they are live
+      drafts = draftStore(localStorage)
+        .list(source.coreNetwork)
+        .filter((d) => draftVisibleTo(d, me));
     } catch {
       /* storage blocked: nothing to show */
     }
     return pendingDrafts(drafts, new Set(active.map((p) => p.value.govHash)), Date.now());
-  }, [active, mode, source]);
+  }, [active, mode, source, me]);
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   // while one of ours is missing, load the list again every minute (it is otherwise loaded once)
