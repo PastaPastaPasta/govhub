@@ -381,7 +381,7 @@ function Composer({ target, signer }: { target: VoteTarget; signer: Signer }) {
                   <span className="vmn-name">{mnName(m, labels)}</span>
                   {m.type === 'evo' && <span className="chip vmn-evo">Evonode ×4</span>}
                 </label>
-                <a className="small" href={window.dashhq?.href('radar', '/mn/' + m.proTxHash, { network: k.coreNetwork })}>View in Radar</a>
+                {window.dashhq && <a className="small" href={window.dashhq.href('radar', '/mn/' + m.proTxHash, { network: k.coreNetwork })}>View in Radar</a>}
                 <div className="vmn-state">
                   <span className="vmn-cur" data-testid="current-vote">
                     <span className="vmn-k">Now</span> {current.loading ? <span className="muted">…</span> : current.error ? <span className="muted">unknown</span> : answerText(current.data?.get(m.proTxHash), target.choiceText)}

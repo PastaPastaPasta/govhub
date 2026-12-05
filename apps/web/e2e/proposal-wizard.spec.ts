@@ -130,7 +130,7 @@ test.describe('create a proposal (fixtures)', () => {
     await expect(page.getByTestId('p-live')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('p-stage-published')).toHaveAttribute('data-status', 'done');
     await expect(page.getByTestId('p-govhash')).toHaveText(govHash);
-    await expect(page.getByTestId('p-view')).toHaveAttribute('href', new RegExp(`/p/h/${govHash}$`));
+    await expect(page.getByTestId('p-view')).toHaveAttribute('href', new RegExp(`/p/h/${govHash}(\\?|$)`));
     await expect(page.getByTestId('p-claim')).toBeVisible();
 
     // the updated backup carries the collateral; restoring it in a fresh browser resumes the same proposal
@@ -207,7 +207,7 @@ test.describe('create a proposal (fixtures)', () => {
     await page.getByTestId('p-new').click();
     await fillDetails(page, 'alice-private-draft');
     const url = page.url();
-    expect(url).toContain('?d=');
+    expect(url).toMatch(/[?&]d=/);
 
     await signOut(page);
     await expect(page.getByTestId('p-signed-out')).toBeVisible();

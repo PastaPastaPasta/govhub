@@ -37,11 +37,18 @@ export function NewProposalPage() {
   const drafts = useMemo(() => store.list(network).filter((d) => draftVisibleTo(d, me)), [store, network, nonce, me]); // eslint-disable-line react-hooks/exhaustive-deps
   const found = id ? (drafts.find((d) => d.id === id) ?? store.load(id)) : null;
   const draft = found && draftVisibleTo(found, me) ? found : null;
+  /** Opens a draft, keeping the rest of the query (the network, profile and demo mode). */
+  const openDraft = (d: string) =>
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      n.set('d', d);
+      return n;
+    });
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
     store.save(d);
     setNonce((n) => n + 1);
-    setParams({ d: d.id });
+    openDraft(d.id);
   };
 
   if (!me) return <SignedOut restoring={restoring} opening={!!id} />;
@@ -60,7 +67,7 @@ export function NewProposalPage() {
     return (
       <section className="page-narrow">
         <h1 className="dh-page-header__title">Create a proposal</h1>
-        <p className="notice-box dh-notice dh-notice--info">This draft is for Dash {draft.network}; Governance is set to {network}. Switch the network profile in Settings to continue it.</p>
+        <p className="notice-box dh-notice dh-notice--info">This draft is for Dash {draft.network}; Governance is set to {network}. Switch the network in the bar to continue it.</p>
       </section>
     );
   }
@@ -69,7 +76,7 @@ export function NewProposalPage() {
       <Start
         drafts={drafts}
         demo={services.demo}
-        onOpen={(d) => setParams({ d: d.id })}
+        onOpen={(d) => openDraft(d.id)}
         onNew={() => adopt({ ...newDraft(network, Date.now(), me), ...(services.demo ? { demo: true } : {}) })}
         onRestored={(d) => adopt(mergeDraft(store.load(d.id), { ...d, owner: me }))}
         onDiscard={(d) => {

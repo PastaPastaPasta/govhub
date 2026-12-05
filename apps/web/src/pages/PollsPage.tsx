@@ -4,7 +4,8 @@
 // yet (before protocol version 15) the page says so calmly, and keeps checking.
 import { mapLimit } from '@govhub/forum';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { useForum } from '../app/forum.tsx';
 import { useAuth } from '../auth/context.tsx';
 import { useClockMs } from '../contests/useContests.ts';
