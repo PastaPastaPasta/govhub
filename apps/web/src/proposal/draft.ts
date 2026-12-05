@@ -170,6 +170,14 @@ export function canUnlock(d: ProposalDraft): boolean {
 }
 
 /**
+ * Whether a proposal in progress can be discarded: only while no money is on its way. Once a fee transaction exists or money reached
+ * the deposit address, this record is what finishes the proposal (or finds the money), so it is kept.
+ */
+export function canDiscard(d: ProposalDraft): boolean {
+  return !collateralTxid(d) && !depositArrived(d) && d.payment?.funding?.state !== 'broadcast';
+}
+
+/**
  * Back to Review: the lock, the payment choice (no money moved) and the backup (it held the old lock) are dropped. A deposit address
  * already shown stays reserved, so a late payment to it never funds the changed proposal.
  */
@@ -228,9 +236,14 @@ export interface DraftStore {
   save(d: ProposalDraft): void;
   remove(id: string): void;
   list(network?: CoreNetwork): ProposalDraft[];
+  /** Removes a draft that may be discarded; the deposit addresses it showed stay reserved (a wallet may still pay them). */
+  discard(d: ProposalDraft): void;
+  /** Deposit addresses of discarded drafts: never handed out again. */
+  reserved(): string[];
 }
 
 const PREFIX = 'govhub.proposalDraft.';
+const RESERVED_KEY = 'govhub.reservedDepositAddresses';
 
 const isDraft = (x: unknown): x is ProposalDraft => {
   const d = x as ProposalDraft | null;
@@ -246,7 +259,22 @@ export function draftStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'remov
       return null;
     }
   };
+  const reserved = (): string[] => {
+    try {
+      const v = JSON.parse(storage.getItem(RESERVED_KEY) ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((a): a is string => typeof a === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
   return {
+    reserved,
+    discard: (d) => {
+      if (!canDiscard(d)) throw new Error('money for this proposal is on its way: it can no longer be discarded');
+      const shown = [d.payment?.funding?.address, ...(d.retiredDeposits ?? [])].filter((a): a is string => !!a);
+      if (shown.length) storage.setItem(RESERVED_KEY, JSON.stringify([...new Set([...reserved(), ...shown])]));
+      storage.removeItem(PREFIX + d.id);
+    },
     load: (id) => parse(storage.getItem(PREFIX + id)),
     save: (d) => storage.setItem(PREFIX + d.id, JSON.stringify({ ...d, updatedAt: Date.now() })),
     remove: (id) => storage.removeItem(PREFIX + id),
@@ -388,8 +416,8 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
  * A deposit index no draft in this browser uses: a random free one among the first `gap` (all within a recovery scan's reach), so two
  * devices with the same sign-in rarely pick the same address; past those, the next free one.
  */
-export function nextDepositIndex(drafts: readonly ProposalDraft[], addressAt: (index: number) => string, gap = 20, random = Math.random): number {
-  const used = new Set<string>();
+export function nextDepositIndex(drafts: readonly ProposalDraft[], addressAt: (index: number) => string, gap = 20, random = Math.random, reserved: readonly string[] = []): number {
+  const used = new Set<string>(reserved);
   for (const d of drafts) {
     if (d.payment?.funding?.address) used.add(d.payment.funding.address);
     for (const a of Array.isArray(d.retiredDeposits) ? d.retiredDeposits : []) if (typeof a === 'string') used.add(a);

@@ -396,15 +396,16 @@ function BrowserPay({ draft, commit, services }: PayProps) {
     const start = () => {
       setError(null);
       try {
-        const drafts = draftStore(localStorage).list(network);
-        const index = nextDepositIndex(drafts, (i) => {
+        const store = draftStore(localStorage);
+        const addressAt = (i: number) => {
           const k = signer.key(signer.fresh(i));
           try {
             return addressOf(k.publicKey, network);
           } finally {
             wipe(k.privateKey);
           }
-        });
+        };
+        const index = nextDepositIndex(store.list(network), addressAt, 20, Math.random, store.reserved());
         const depositSource = signer.fresh(index);
         const k = signer.key(depositSource);
         try {

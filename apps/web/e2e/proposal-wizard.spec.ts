@@ -320,4 +320,67 @@ test.describe('create a proposal (fixtures)', () => {
     expect(stored.lock).toBeDefined();
     expect(stored.payment.funding.deposits).toHaveLength(1);
   });
+
+  test('discard a proposal in progress: confirm first, keyboard only, only your own, never once paid', async ({ page }) => {
+    const errors = await watchPage(page);
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    // three drafts: two being written, one paid
+    for (const name of ['discard-me', 'keep-me']) {
+      await page.getByTestId('p-new').click();
+      await fillDetails(page, name);
+      await page.getByRole('link', { name: '← All proposals in progress' }).click();
+    }
+    await toPayStep(page, 'paid-one');
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await page.getByTestId('p-demo-pay').click();
+    await expect(page.getByTestId('p-submit')).toBeVisible();
+    await page.getByRole('link', { name: '← All proposals in progress' }).click();
+
+    const item = (name: string) => page.getByTestId('p-draft').filter({ hasText: name });
+    await expect(page.getByTestId('p-draft')).toHaveCount(3);
+    // once the fee is paid there is nothing to discard: this record finishes the proposal
+    await expect(item('paid-one').getByTestId('p-discard')).toHaveCount(0);
+
+    // keyboard: the button is named after the proposal; Escape and "Keep it" cancel and return focus
+    const discard = page.getByRole('button', { name: 'Discard discard-me' });
+    await discard.focus();
+    await page.keyboard.press('Enter');
+    const confirm = page.getByTestId('p-discard-confirm');
+    await expect(confirm).toHaveAccessibleName(/Discard “discard-me”\? It is deleted from this browser/);
+    await expect(page.getByTestId('p-discard-no')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(discard).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(discard).toBeFocused();
+    await expect(page.getByTestId('p-draft')).toHaveCount(3);
+
+    // confirm: only that draft goes, the status says so, focus lands on the list
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByTestId('p-discard-yes')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('p-draft')).toHaveCount(2);
+    await expect(item('discard-me')).toHaveCount(0);
+    await expect(item('keep-me')).toHaveCount(1);
+    await expect(page.getByTestId('p-discarded')).toHaveText('Discarded “discard-me”.');
+    await expect(page.getByRole('heading', { name: 'Continue' })).toBeFocused();
+    await page.reload();
+    await signInAs(page, /^Alice$/);
+    await expect(item('discard-me')).toHaveCount(0);
+    await expect(item('keep-me')).toHaveCount(1);
+
+    // another identity sees no discard buttons for Alice's drafts (it sees none of them)
+    await page.getByTestId('session-button').click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByTestId('p-discard')).toHaveCount(0);
+    await signInAs(page, /Moderator/);
+    await expect(page.getByTestId('p-draft')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 });
+

@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canDiscard, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -258,3 +258,43 @@ describe('saves from a tab that fell behind', () => {
     expect(staleSaveProblem(built, built, at(d, { deposits: [] }))).toMatch(/paid in another tab/);
   });
 });
+
+describe('discarding a proposal in progress', () => {
+  const dep = { txid: 'cd'.repeat(32), vout: 0, value: '150000000', confirmed: true };
+  const at = (d: ProposalDraft, f: object) => ({ ...d, payment: { method: 'browser' as const, funding: funding('awaiting-deposit', f) } });
+
+  it('is offered only while no money is on its way', () => {
+    const d = locked();
+    expect(canDiscard(newDraft('mainnet'))).toBe(true);
+    expect(canDiscard(d)).toBe(true);
+    expect(canDiscard({ ...d, payment: { method: 'core' } })).toBe(true);
+    expect(canDiscard(at(d, {}))).toBe(true);
+    expect(canDiscard(at(d, { deposits: [dep] }))).toBe(false);
+    expect(canDiscard(at(d, { rejected: ['ef'.repeat(32)] }))).toBe(false);
+    expect(canDiscard(at(d, { tx: { txid: 'ef'.repeat(32) } }))).toBe(false);
+    expect(canDiscard({ ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toBe(false);
+  });
+
+  it('removes only that draft and keeps the deposit addresses it showed reserved', () => {
+    const st = memStorage();
+    const s = draftStore(st);
+    const a = { ...at(locked(), { address: 'yA' }), retiredDeposits: ['yOld'] };
+    const b = newDraft('mainnet', 2);
+    s.save(a);
+    s.save(b);
+    s.discard(a);
+    expect(s.load(a.id)).toBeNull();
+    expect(s.load(b.id)).not.toBeNull();
+    expect(s.reserved()).toEqual(['yA', 'yOld']);
+    s.discard(b);
+    expect(s.reserved()).toEqual(['yA', 'yOld']);
+    expect(nextDepositIndex([], (i) => ['yA', 'yOld', 'yC'][i] ?? `z${i}`, 3, () => 0, s.reserved())).toBe(2);
+    const paid = at(locked(), { deposits: [dep] });
+    s.save(paid);
+    expect(() => s.discard(paid)).toThrow(/can no longer be discarded/);
+    expect(s.load(paid.id)).not.toBeNull();
+    st.setItem('govhub.reservedDepositAddresses', '{junk');
+    expect(s.reserved()).toEqual([]);
+  });
+});
+
