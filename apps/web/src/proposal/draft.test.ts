@@ -174,6 +174,11 @@ describe('privacy: a draft belongs to the sign-in that started it', () => {
     expect(merged.owner).toBe('ALICE');
     expect(merged.id).not.toBe(theirs.id);
     expect(mergeDraft(theirs, { ...theirs, payment: { method: 'core' } }).id).toBe(theirs.id);
+    // a deposit address reserved after Back stays reserved when an older backup is restored over it
+    const unlocked = { ...newDraft('mainnet', 1, 'ALICE'), retiredDeposits: ['yX'] };
+    const older = { ...locked(), id: unlocked.id, owner: 'ALICE' };
+    expect(mergeDraft(unlocked, older).retiredDeposits).toEqual(['yX']);
+    expect(mergeDraft(unlocked, older).lock).toBeDefined();
   });
 });
 

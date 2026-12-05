@@ -341,13 +341,16 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
   // another owner's copy is never replaced or shown: the import becomes a draft of its own
   if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...imported, id: newDraft(imported.network).id };
   if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...imported, id: newDraft(imported.network).id };
+  // a deposit address shown before going back to Review stays reserved, whichever copy is kept
+  const retired = [...new Set([...(local.retiredDeposits ?? []), ...(imported.retiredDeposits ?? [])])];
+  const keep = (d: ProposalDraft): ProposalDraft => (retired.length ? { ...d, retiredDeposits: retired } : d);
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
-  if (rank(imported) > rank(local)) return imported;
-  if (rank(imported) < rank(local)) return local;
+  if (rank(imported) > rank(local)) return keep(imported);
+  if (rank(imported) < rank(local)) return keep(local);
   // same stage: a browser payment further along wins (it may hold the signed collateral)
   const fl = local.payment?.funding?.tx ? 1 : 0;
   const fi = imported.payment?.funding?.tx ? 1 : 0;
-  return fi > fl ? imported : local;
+  return keep(fi > fl ? imported : local);
 }
 
 /**

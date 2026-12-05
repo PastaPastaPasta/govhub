@@ -297,5 +297,28 @@ test.describe('create a proposal (fixtures)', () => {
     const after = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('govhub.proposalDraft.')).map((k) => JSON.parse(localStorage.getItem(k)!)));
     expect(after[0].lock).toBeUndefined();
   });
+
+  test('a save that would drop a deposit recorded elsewhere is refused, and Back stays blocked', async ({ page }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'stale-deposit');
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await expect(page.getByTestId('p-deposit-address')).toBeVisible();
+    // another tab recorded a payment to the deposit address
+    await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith('govhub.proposalDraft.'))!;
+      const d = JSON.parse(localStorage.getItem(k)!);
+      d.payment.funding.deposits = [{ txid: 'cd'.repeat(32), vout: 0, value: '50000000', confirmed: false }];
+      localStorage.setItem(k, JSON.stringify(d));
+    });
+    await page.getByTestId('p-pay-back').click();
+    await page.getByTestId('p-pay-back-confirm-yes').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'arrived in another tab or window' })).toBeVisible();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('govhub.proposalDraft.'))!)!));
+    expect(stored.lock).toBeDefined();
+    expect(stored.payment.funding.deposits).toHaveLength(1);
+  });
 });
 

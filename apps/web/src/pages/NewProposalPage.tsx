@@ -203,6 +203,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       if (stored && collateralTxid(stored) && !collateralTxid(next)) refuse('This proposal was paid in another tab or window.');
       if (stored?.lock && !canUnlock(stored) && next.lock?.govHash !== stored.lock.govHash) refuse('Money for this proposal arrived in another tab or window.');
       if (stored && stored.lock?.govHash !== cur.lock?.govHash) refuse('This proposal was changed in another tab or window.');
+      const evidence = (d: ProposalDraft | null) => (d?.payment?.funding?.deposits.length ?? 0) + (d?.payment?.funding?.lateDeposits?.length ?? 0);
+      if (evidence(next) < evidence(stored)) refuse('A payment for this proposal arrived in another tab or window.');
       // a deposit address another tab showed stays reserved even when this save drops it
       const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
       const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));
