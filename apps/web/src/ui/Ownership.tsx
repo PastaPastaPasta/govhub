@@ -332,7 +332,7 @@ function AcceptNaming({ p, own, poor }: { p: Proposal; own: Ownership; poor: boo
     <section className="claim-panel" data-testid="accept-naming">
       <p>
         <b>The proposal URL names your identity.</b> Accept ownership to be shown as the verified owner: your comments get the owner label and you can publish the
-        description shown here. Until you accept, govhub shows you only as named by the proposal's creator.
+        description shown here. Until you accept, Governance shows you only as named by the proposal's creator.
       </p>
       <p className="muted small">
         Accepting publishes a claim from your identity (no signature needed) and {costText(COSTS.claim)}; your balance is{' '}

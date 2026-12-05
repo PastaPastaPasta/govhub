@@ -178,7 +178,7 @@ export function PollsNotYet({ network }: { network: string }) {
         Masternode polls are questions anyone can put to the masternodes: a yes or no, or a choice among several answers. They come with Platform protocol version 15, which {network} has not
         switched to yet. It switches once enough evonodes run Platform 5.1.
       </p>
-      <p className="small muted">govhub checks Platform for them every few minutes, so this page shows them as soon as they are there. Nothing needs updating on your side.</p>
+      <p className="small muted">Governance checks Platform for them every few minutes, so this page shows them as soon as they are there. Nothing needs updating on your side.</p>
     </div>
   );
 }
