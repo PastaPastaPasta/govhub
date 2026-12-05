@@ -200,6 +200,8 @@ export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraf
   if (collateralTxid(stored) && !collateralTxid(next)) return 'This proposal was paid in another tab or window.';
   const seen = depositOutputs(next);
   for (const o of depositOutputs(stored)) if (!seen.has(o)) return 'A payment for this proposal arrived in another tab or window.';
+  const refused = new Set(nf?.rejected ?? []);
+  if ((sf?.rejected ?? []).some((t) => !refused.has(t))) return 'A payment for this proposal arrived in another tab or window.';
   return null;
 }
 

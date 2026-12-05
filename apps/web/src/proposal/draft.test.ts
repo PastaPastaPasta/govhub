@@ -250,6 +250,10 @@ describe('saves from a tab that fell behind', () => {
     const late = at(d, { deposits: [dep], tx, state: 'building', lateDeposits: [{ ...dep, vout: 1 }] });
     expect(staleSaveProblem(late, built, reset)).toBeNull();
     expect(canUnlock(reset)).toBe(false);
+    // a tab still holding a copy from before the payment can neither save over the reset nor go back
+    const before = at(d, {});
+    expect(staleSaveProblem(reset, before, { ...before, backup: { at: 1, milestone: 'deposit' } })).toMatch(/arrived in another tab/);
+    expect(staleSaveProblem(reset, before, unlockDraft(before))).toMatch(/arrived in another tab/);
     // a stale copy that only lacks the transaction is no reset
     expect(staleSaveProblem(built, built, at(d, { deposits: [] }))).toMatch(/paid in another tab/);
   });
