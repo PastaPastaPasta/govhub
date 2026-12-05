@@ -1,5 +1,5 @@
 // Masternode poll pieces shared by the list and the poll page: tally bars, status wording, the list card and the "not yet" notice.
-import { Link } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { formatDate, formatDuration, formatInt, shortHash } from '../lib/format.ts';
 import { CommentsLink } from '../ui/CommentsLink.tsx';
 import { contenderClass } from '../contests/ui.tsx';

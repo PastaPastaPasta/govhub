@@ -99,7 +99,7 @@ describe('backup file', () => {
 
   it('refuses the other network with a way out', () => {
     expect(() => readBackup(backupFile(locked('testnet')).text, 'mainnet')).toThrow(BackupError);
-    expect(() => readBackup(backupFile(locked('testnet')).text, 'mainnet')).toThrow(/Switch the network profile/);
+    expect(() => readBackup(backupFile(locked('testnet')).text, 'mainnet')).toThrow(/Switch the network in the bar/);
   });
 
   it('merge keeps the copy that is further along', () => {

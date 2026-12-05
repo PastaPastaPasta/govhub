@@ -3,7 +3,8 @@
 // by the SDK; the only figure that is not is the network's voting power before a poll closes, taken from the current masternode list.
 import type { Profile } from '@govhub/forum';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { useForum } from '../app/forum.tsx';
 import { mergeMyProfile } from '../lib/social.ts';
 import { useContestVotes } from '../contests/ContestVotes.tsx';

@@ -462,7 +462,7 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
   if (!isDraft(raw)) throw new BackupError('The backup file is damaged (the proposal draft is missing or malformed).');
   // a payment phrase never comes from a file: one planted there would make a deposit address whose key its author holds
   const { paymentPhrase: _planted, ...d } = raw;
-  if (d.network !== network) throw new BackupError(`This backup is for Dash ${d.network}; Governance is set to ${network}. Switch the network profile in Settings, then restore it.`);
+  if (d.network !== network) throw new BackupError(`This backup is for Dash ${d.network}; Governance is set to ${network}. Switch the network in the bar, then restore it.`);
   if (d.lock) {
     const l = d.lock;
     if (typeof l.dataHex !== 'string' || !Number.isSafeInteger(l.time)) throw new BackupError('The backup file is damaged (time or data).');

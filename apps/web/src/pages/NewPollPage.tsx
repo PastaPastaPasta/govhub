@@ -3,7 +3,8 @@
 // checked against the contract's rules first (Platform would refuse them and still charge its fees). Signed with the session's key.
 import { UnconfirmedWriteError } from '@govhub/auth';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, keptSearch } from '../ui/Link.tsx';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { useAuth } from '../auth/context.tsx';
@@ -59,6 +60,9 @@ function PollForm() {
   const { mode } = useApp();
   const { write, balance } = useForum();
   const navigate = useNavigate();
+  const { search } = useLocation();
+  /** Opens the new poll on this page's network (and profile, demo mode). */
+  const openPoll = (id: string) => navigate({ pathname: pollHref(id), search: keptSearch(search) });
   const [kind, setKind] = useState<PollKind>('yn');
   const [yn, setYn] = useState<YesNoDraft>({ title: '', description: '', url: '', passPercent: 60, minimumTurnoutPercent: 10, days: 14 });
   const [mc, setMc] = useState<ChoicePollDraft>({ title: '', url: '', open: true, choices: [{ ...EMPTY_CHOICE }, { ...EMPTY_CHOICE }] });
@@ -86,7 +90,7 @@ function PollForm() {
       if (mode === 'fixtures') throw new Error('Demo data: nothing is created. Switch to live data in Settings to ask a poll.');
       if (kind === 'yn') {
         const r = await write(yesNoOp(yn, Date.now()));
-        navigate(pollHref(r.id));
+        openPoll(r.id);
         return;
       }
       setBusy('Creating the poll…');
@@ -95,7 +99,7 @@ function PollForm() {
         setBusy(`Adding choice ${i + 1} of ${filled.length}…`);
         await write(choiceOp(created, c));
       }
-      navigate(pollHref(created));
+      openPoll(created);
     } catch (e) {
       const text = errText(e);
       // a poll created before a choice failed is there: its page takes the rest of the choices
