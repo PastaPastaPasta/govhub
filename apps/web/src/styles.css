@@ -574,7 +574,7 @@ a:hover {
 /* "Learn more": long explanations stay one click away. */
 details.learn > summary {
   font-size: var(--t-s);
-  color: var(--accent-ink);
+  color: var(--ink-2);
   font-weight: 560;
 }
 details.learn[open] > summary {
@@ -950,7 +950,7 @@ button.trust-m:hover {
 .check-more > summary,
 .drawer-section > summary {
   font-size: var(--t-s);
-  color: var(--accent-ink);
+  color: var(--ink-2);
   font-weight: 560;
 }
 .check-more[open] > summary {
@@ -1923,7 +1923,7 @@ table {
 }
 .how summary {
   font-size: var(--t-xs);
-  color: var(--accent-ink);
+  color: var(--ink-2);
 }
 .how dl {
   margin: 0.5rem 0 0;
@@ -3406,7 +3406,7 @@ li[data-status='now'] > .fund-dot {
   background: var(--accent-wash);
 }
 .p-about .claim-panel > summary {
-  color: var(--accent-ink);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .claim-body {
@@ -3638,7 +3638,7 @@ details.advanced[open] > summary {
 }
 .mnb-privacy > summary {
   cursor: pointer;
-  color: var(--accent-ink);
+  color: var(--ink-2);
   font-weight: 560;
 }
 .mnb-privacy[open] > summary {
@@ -3687,7 +3687,7 @@ details.advanced[open] > summary {
 }
 .mnb-row .mnb-privacy > summary:hover,
 .mnb-more > summary:hover {
-  color: var(--accent-ink);
+  color: var(--ink-2);
 }
 .mnb-more p {
   margin: 0.375rem 0 0;
@@ -3789,3 +3789,16 @@ details.advanced[open] > summary {
 .pending-list li {
   display: block;
 }
+
+/* Secondary and advanced disclosures are neutral (blue is kept for the primary next action); they underline on hover. */
+details.learn > summary:hover,
+.drawer-section > summary:hover,
+.how summary:hover,
+.p-about .claim-panel > summary:hover,
+.mnb-privacy > summary:hover,
+.mnb-more > summary:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
