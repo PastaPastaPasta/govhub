@@ -23,9 +23,10 @@ test.describe('stale code chunks after a deploy', () => {
     await expect.poll(() => loads).toBe(1);
     await page.waitForTimeout(1500);
     expect(loads).toBe(1);
-    await expect(page.getByRole('button', { name: 'Reload' }).first()).toBeVisible();
+    await expect(page.getByTestId('stale-banner')).toBeVisible();
+    await expect(page.getByTestId('stale-banner')).not.toContainText('sign in again');
     blocked = false;
-    await page.getByTestId('page-error').locator('..').getByRole('button', { name: 'Reload' }).click();
+    await page.getByTestId('stale-reload').click();
     await expect(page.getByTestId('p-signed-out')).toBeVisible();
   });
 
