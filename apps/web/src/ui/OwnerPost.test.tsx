@@ -34,17 +34,20 @@ describe('F10: "verified owner" wording', () => {
 describe('after an ownership change', () => {
   it("shows nothing, and offers no editor, until the new owner's own post has been read", async () => {
     forum.session = { identityId: 'O' };
-    // the state still holds the previous owner's post while the new owner's read is in flight
-    const stale = { ...(post as object), current: false } as typeof post;
-    const r = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={stale} />);
-    expect(r.el.querySelector('[data-testid="owner-post"]')).toBeNull();
-    expect(r.el.textContent).not.toContain('Our plan');
-    expect(r.el.querySelector('button')).toBeNull();
-    await r.unmount();
-    const fresh = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={post} />);
-    expect(fresh.el.querySelector('button')?.textContent).toBe('Edit the description');
-    await fresh.unmount();
-    forum.session = null;
+    try {
+      // the state still holds the previous owner's post while the new owner's read is in flight
+      const stale = { ...(post as object), current: false } as typeof post;
+      const r = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={stale} />);
+      expect(r.el.querySelector('[data-testid="owner-post"]')).toBeNull();
+      expect(r.el.textContent).not.toContain('Our plan');
+      expect(r.el.querySelector('button')).toBeNull();
+      await r.unmount();
+      const fresh = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={post} />);
+      expect(fresh.el.querySelector('button')?.textContent).toBe('Edit the description');
+      await fresh.unmount();
+    } finally {
+      forum.session = null;
+    }
   });
 });
 

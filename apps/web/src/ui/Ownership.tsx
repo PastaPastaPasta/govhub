@@ -35,12 +35,24 @@ export function useOwnership(p: Proposal, collateral: CollateralVerdict | null):
   const [docs, setDocs] = useState<{ claims: Awaited<ReturnType<typeof forum.reader.claims>>; attestations: Awaited<ReturnType<typeof forum.reader.attestations>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const failed = useRef(false);
   useEffect(() => {
     let live = true;
+    // a retry after a failed read is loading again, not "unclaimed" (the empty lists the failure left); a reload after a good read
+    // keeps what it had until the new one lands
+    if (failed.current) {
+      failed.current = false;
+      setDocs(null);
+    }
     setError(null);
     Promise.all([forum.reader.claims(p.govHash), forum.reader.attestations(p.govHash)]).then(
       ([claims, attestations]) => live && setDocs({ claims, attestations }),
-      (e: unknown) => live && (setError(errText(e)), setDocs({ claims: [], attestations: [] })),
+      (e: unknown) => {
+        if (!live) return;
+        failed.current = true;
+        setError(errText(e));
+        setDocs({ claims: [], attestations: [] });
+      },
     );
     return () => {
       live = false;
