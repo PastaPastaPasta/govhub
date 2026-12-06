@@ -129,11 +129,17 @@ export function PayStep({ draft, commit, services, walletSession = false, onHand
                   Paying by QR code needs a sign-in with a recovery phrase or key: the one-time payment address comes from it, so the money can always be recovered,
                   and your Dash wallet sign-in only holds a temporary key. Continue with a recovery phrase (or create one); this proposal moves with you.
                 </span>
-                <span className="form-actions">
-                  <button type="button" className="btn btn-s" onClick={onHandOff} data-testid="p-pay-handoff">
-                    Continue with a recovery phrase
-                  </button>
-                </span>
+                {canHandOff(draft) ? (
+                  <span className="form-actions">
+                    <button type="button" className="btn btn-s" onClick={onHandOff} data-testid="p-pay-handoff">
+                      Continue with a recovery phrase
+                    </button>
+                  </span>
+                ) : (
+                  <span className="small" data-testid="p-pay-handoff-closed">
+                    A payment address was already shown for this proposal: sign in with the recovery phrase or key you started that payment with to continue it.
+                  </span>
+                )}
               </div>
             ) : (
               <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>

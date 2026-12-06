@@ -38,7 +38,7 @@ export function NewProposalPage() {
   const draft = found && draftOpenableBy(found, me) ? found : null;
   // a draft its owner handed over ("continue with a different sign-in") becomes this sign-in's own as soon as it is opened; the owner
   // opening it again closes the hand-off
-  const [claimError, setClaimError] = useState<{ id: string; text: string } | null>(null);
+  const [claimError, setClaimError] = useState<{ id: string; me: string; text: string } | null>(null);
   useEffect(() => {
     if (!me || !draft) return;
     const cur = store.load(draft.id) ?? draft;
@@ -47,12 +47,13 @@ export function NewProposalPage() {
       try {
         store.save(next);
       } catch (e) {
-        setClaimError({ id: cur.id, text: `This browser could not save the proposal (${(e as Error).message}). Free some storage and reload the page.` });
+        const text = `This browser could not save the proposal (${(e as Error).message}). Free some storage and reload the page.`;
+        setClaimError((c) => (c?.id === cur.id && c.me === me && c.text === text ? c : { id: cur.id, me, text }));
         return;
       }
     }
     // saved, or not this sign-in's to show as its own (the hand-off expired or was taken since this render): show what storage has now
-    if (next || !draftVisibleTo(draft, me)) setNonce((n) => n + 1);
+    if (next || !draftVisibleTo(draft, me) || closeHandoff(draft, me)) setNonce((n) => n + 1);
   }, [me, draft, store]);
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
@@ -106,7 +107,7 @@ export function NewProposalPage() {
   // handed over to this sign-in: the wizard opens once storage says it is this sign-in's own
   // and its owner coming back opens it once the closed hand-off is saved
   if (!draftVisibleTo(draft, me) || closeHandoff(draft, me)) {
-    return claimError?.id === draft.id ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>;
+    return claimError?.id === draft.id && claimError.me === me ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>;
   }
   return <Wizard key={`${draft.id}:${me}`} initial={draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }
@@ -387,16 +388,16 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
   const walletSession = services.demo ? !!session && demoWalletSim() : auth.session?.source === 'wallet';
   /** Continue with a different sign-in: the next identity to sign in here takes this draft over; nothing of this one is kept. */
   const handOffNow = () => {
-    try {
-      commit((d) => {
-        // another tab may have shown a deposit address since this one last saved
-        const stored = store.load(d.id);
-        if (stored && !canHandOff(stored)) throw new Error('a payment for it has started in another tab or window');
-        return handOff(d, owner);
-      });
-    } catch (e) {
-      setSaveError((cur) => cur ?? `This proposal cannot move to another sign-in: ${(e as Error).message}.`);
+    // another tab may have shown a deposit address since this one last saved
+    const stored = store.load(ref.current.id);
+    if (!canHandOff(ref.current) || (stored && !canHandOff(stored))) {
+      setSaveError('A payment for this proposal has started, so it stays with this sign-in. Reload the page to see it.');
       return;
+    }
+    try {
+      commit((d) => handOff(d, owner));
+    } catch {
+      return; // the save was refused or failed, and commit says why
     }
     auth.signOut();
     openSignIn();
