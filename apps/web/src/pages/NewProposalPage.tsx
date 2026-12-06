@@ -9,7 +9,7 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canDiscard, draftOwner, closeHandoff, handOff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, canDiscard, canHandOff, draftOwner, closeHandoff, handOff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
 import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
@@ -104,8 +104,11 @@ export function NewProposalPage() {
     );
   }
   // handed over to this sign-in: the wizard opens once storage says it is this sign-in's own
-  if (!draftVisibleTo(draft, me)) return claimError?.id === draft.id ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>;
-  return <Wizard key={`${draft.id}:${me}`} initial={closeHandoff(draft, me) ?? draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
+  // and its owner coming back opens it once the closed hand-off is saved
+  if (!draftVisibleTo(draft, me) || closeHandoff(draft, me)) {
+    return claimError?.id === draft.id ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>;
+  }
+  return <Wizard key={`${draft.id}:${me}`} initial={draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }
 
 /** Signed out: proposals in progress are private, so none is shown; starting or continuing one needs a sign-in. */
@@ -385,7 +388,12 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
   /** Continue with a different sign-in: the next identity to sign in here takes this draft over; nothing of this one is kept. */
   const handOffNow = () => {
     try {
-      commit((d) => handOff(d, owner));
+      commit((d) => {
+        // another tab may have shown a deposit address since this one last saved
+        const stored = store.load(d.id);
+        if (stored && !canHandOff(stored)) throw new Error('a payment for it has started in another tab or window');
+        return handOff(d, owner);
+      });
     } catch (e) {
       setSaveError((cur) => cur ?? `This proposal cannot move to another sign-in: ${(e as Error).message}.`);
       return;

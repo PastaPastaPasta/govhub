@@ -356,6 +356,10 @@ describe('continuing a proposal with a different sign-in', () => {
     expect(() => handOff(paying, W, t0)).toThrow(/payment from this sign-in has started/);
     expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const, txid: 'ab'.repeat(32) } })).toBe(false);
     expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const } })).toBe(true);
+    // a deposit address shown and then retired by Back to Review still came from this sign-in's keys
+    const retired = { ...locked(), owner: W, retiredDeposits: [funding('awaiting-deposit').address] };
+    expect(canHandOff(retired)).toBe(false);
+    expect(() => handOff(retired, W, t0)).toThrow(/payment from this sign-in has started/);
   });
 
   it('an open hand-off no longer applies once its owner comes back and starts paying, and the owner closes it', () => {

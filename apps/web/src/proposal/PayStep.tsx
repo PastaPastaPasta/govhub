@@ -354,7 +354,12 @@ function BrowserPay({ draft, commit, services }: PayProps) {
 
   const keyMismatch = useMemo(() => {
     if (!funding || 'error' in signer) return false;
-    const k = signer.key(funding.source);
+    let k: DepositKey;
+    try {
+      k = signer.key(funding.source);
+    } catch {
+      return true; // this sign-in cannot derive it at all (a phrase-funded payment, signed in with a Dash wallet)
+    }
     try {
       return addressOf(k.publicKey, network) !== funding.address;
     } finally {

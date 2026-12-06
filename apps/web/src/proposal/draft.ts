@@ -166,10 +166,11 @@ export const HANDOFF_MS = 30 * 60_000;
 const handoffOpen = (d: ProposalDraft, now: number): boolean => !!d.handoff && d.handoff.from === draftOwner(d) && now < d.handoff.until && canHandOff(d);
 
 /**
- * Whether the owner may hand the draft to another sign-in: not once a browser payment has started, whose deposit address comes from
- * this sign-in's keys (another sign-in could not finish or recover it), nor once a fee transaction exists.
+ * Whether the owner may hand the draft to another sign-in: not once a browser deposit address was shown for it (current or retired by
+ * Back to Review), which comes from this sign-in's keys (another sign-in could not finish or recover it), nor once a fee transaction
+ * exists.
  */
-export const canHandOff = (d: ProposalDraft): boolean => !d.payment?.funding && !collateralTxid(d);
+export const canHandOff = (d: ProposalDraft): boolean => !d.payment?.funding && !d.retiredDeposits?.length && !collateralTxid(d);
 
 /** The owner continues with another sign-in: the next identity to sign in here (within HANDOFF_MS) becomes the owner. */
 export function handOff(d: ProposalDraft, from: string, now = Date.now()): ProposalDraft {
