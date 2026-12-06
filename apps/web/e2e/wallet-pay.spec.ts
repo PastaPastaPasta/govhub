@@ -83,3 +83,16 @@ test('a payment started with the payment key, reopened by a wallet that left it 
   await walletSignIn(page, 'Approve without the payment key (Alice)');
   await expect(page.getByTestId('p-pay-wrong-key')).toContainText('Connect the same Dash wallet');
 });
+
+test('a wallet that refuses the payment key: "Sign in without it" asks again without, and fees are paid with Dash Core', async ({ page }) => {
+  await gotoFixtures(page, '/create?appconnect=1');
+  await page.getByTestId('session-button').click();
+  await page.getByTestId('wallet-signin').click();
+  await page.getByTestId('wallet-without-paykey').click();
+  await expect(page.getByTestId('wallet-without-paykey')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Approve as Alice', exact: true }).click();
+  await page.getByTestId('wallet-continue').click();
+  await toPayStep(page, 'wallet-asked-without');
+  await expect(page.getByTestId('p-pay-wallet-nokey')).toBeVisible();
+  await expect(page.getByTestId('p-pay-core')).toBeVisible();
+});

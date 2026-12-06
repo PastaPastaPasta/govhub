@@ -126,7 +126,7 @@ export function PayStep({ draft, commit, services }: PayProps) {
               <div className="choice pw-choice-note" data-testid="p-pay-wallet-nokey">
                 <b>From any Dash wallet</b>
                 <span className="small muted">
-                  {PAY_CONTRACTS[services.network] || services.demo
+                  {PAY_CONTRACTS[source.registry.platformNetwork] || services.demo
                     ? "Not available with this sign-in: your Dash wallet did not share govhub's payment key, which the one-time payment address comes from (so the money can always be recovered). Pay with Dash Core, or sign in again with an up-to-date Dash wallet or your recovery phrase."
                     : 'Not available yet with a Dash wallet sign-in: the one-time payment address has to come from a key govhub can derive again, so the money can always be recovered. Pay with Dash Core, or sign in with your recovery phrase.'}
                 </span>
@@ -338,6 +338,7 @@ function useDepositSigner(services: WizardServices) {
 
 function BrowserPay({ draft, commit, services }: PayProps) {
   const signer = useDepositSigner(services);
+  const phraseSignIn = !!useAuth().session?.wallet;
   const funding = draft.payment?.funding;
   const [refund, setRefund] = useState('');
   const [view, setView] = useState<CollateralFundingView | null>(null);
@@ -428,7 +429,9 @@ function BrowserPay({ draft, commit, services }: PayProps) {
       <p className="error" data-testid="p-pay-wrong-key">
         This payment was started with another sign-in (deposit address {funding.address}).{' '}
         {funding.source.kind === 'appkey'
-          ? 'Connect the same Dash wallet (an up-to-date one that shares govhub\'s payment key), or sign in with its recovery phrase, to continue it.'
+          ? phraseSignIn
+            ? 'This recovery phrase does not hold the Dash wallet key it came from. Connect that Dash wallet to continue it.'
+            : 'Connect the same Dash wallet (an up-to-date one that shares govhub\'s payment key), or sign in with its recovery phrase, to continue it.'
           : `Sign in with the same ${funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it.`}
       </p>
     );
@@ -609,7 +612,13 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
       <details className="pw-details">
         <summary>Details</summary>
         <p className="small muted">
-          The deposit address is derived from your {f.source.kind === 'seed' ? `recovery phrase at ${proposalDepositPath(services.network, f.source.index)}` : `signed-in key (govhub derivation, index ${f.source.index})`}.
+          The deposit address is derived from your{' '}
+          {f.source.kind === 'seed'
+            ? `recovery phrase at ${proposalDepositPath(services.network, f.source.index)}`
+            : f.source.kind === 'appkey'
+              ? `Dash wallet's govhub payment key (govhub derivation, index ${f.source.index}); connecting the same wallet, or its recovery phrase, derives it again`
+              : `signed-in key (govhub derivation, index ${f.source.index})`}
+          .
           Only payments that InstantSend locked or a block confirmed are spent. The fee transaction is [OP_RETURN with the proposal hash, worth {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {unit}] plus your change, and it is saved in this
           browser before it is sent.
         </p>

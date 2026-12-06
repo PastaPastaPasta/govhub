@@ -156,8 +156,9 @@ export interface NetworkProfile {
 }
 
 /**
- * App Connect for a profile. `appId` is the contract the wallet shows and binds the session key to: the profile's forum contract,
- * so the key can write comments, reactions and posts and nothing else. Off: the "Sign in with a Dash wallet" button stays "Coming
+ * App Connect for a profile. `appId` is the forum contract the session key is bound to, so the key can write comments, reactions and
+ * posts and nothing else. It is also the request's app id until the network has a pay contract (PAY_CONTRACTS in @govhub/auth), which
+ * then becomes the app id and the app key's contract. Off: the "Sign in with a Dash wallet" button stays "Coming
  * soon" and no App Connect code is loaded. The hidden `?appconnect=1` / `?appconnect=0` override wins for the tab (appConnectEnabled).
  */
 export interface AppConnectFlag {

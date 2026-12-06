@@ -27,7 +27,7 @@ import { decodeAddress, duffsToDash, GOVERNANCE_PROPOSAL_FEE_DUFFS, isCollateral
 import { bytesEqual, bytesToHex, concatBytes, hash160, hexToBytes, identifierBytes, u32be, wipe } from './bytes.ts';
 import { redact, sleep, tipHeight } from './funding.ts';
 import { addressOf, coinType, isValidPrivateKey, publicKeyOf, type Network } from './keys.ts';
-import { appKeyCandidates, appKeyDepositKey, appKeyPath, appKeyTag, PAY_CONTRACTS, type AppKey } from './appkey.ts';
+import { APP_KEY_ROTATIONS, appKeyCandidates, appKeyDepositKey, appKeyPath, appKeyTag, deriveAppKey, PAY_CONTRACTS, type AppKey } from './appkey.ts';
 import type { KeyFamily, KeyLane } from './recovery.ts';
 import type { SeedWallet } from './seed.ts';
 import { assertLive } from './signin.ts';
@@ -90,6 +90,18 @@ export interface DepositSecret {
  */
 export function proposalDepositKey(source: DepositKeySource, secret: DepositSecret, network: Network): DepositKey {
   if (source.kind === 'appkey') {
+    if (!secret.appKey && secret.wallet) {
+      // the phrase of that wallet derives the same app key: find the candidate the deposit was made with
+      for (const k of appKeyCandidates(secret.wallet, source.identityId, source.contractId)) {
+        const hit = appKeyTag(k.publicKey) === source.tag;
+        try {
+          if (hit) return appKeyDepositKey(k.privateKey, source.identityId, source.contractId, source.index);
+        } finally {
+          wipe(k.privateKey);
+        }
+      }
+      throw new Error('This deposit address belongs to a Dash wallet connection this recovery phrase does not hold: connect that wallet again.');
+    }
     const a = secret.appKey;
     if (!a || a.contractId !== source.contractId) throw new Error('This deposit address belongs to a Dash wallet connection: connect that wallet again, or sign in with its recovery phrase.');
     if (appKeyTag(a.publicKey) !== source.tag) throw new Error('This deposit address belongs to another key of your Dash wallet: sign in with its recovery phrase to recover it (Settings > Recover funds).');
@@ -438,12 +450,33 @@ export const proposalFeeFamily: KeyFamily = ({ secret, network, identities }) =>
     // the phrase also derives every app key its wallet could have granted govhub (appkey.ts), so wallet-connection payments come back
     const pay = PAY_CONTRACTS[network];
     const ids = [...new Set([...identities.map((i) => i.identityId), ...(secret.session ? [secret.session.identityId] : [])])];
-    const appLanes = pay ? ids.flatMap((id) => appKeyCandidates(w, id, pay).flatMap((k) => appKeyLanes({ contractId: pay, ...k }, id, appKeyPath(network, id, pay, k.rotation), k.rotation === null ? 'earlier path' : `rotation ${k.rotation}`))) : [];
+    const rotations: Array<number | null> = [...Array.from({ length: APP_KEY_ROTATIONS }, (_, r) => r), null];
+    const appLanes = pay
+      ? ids.flatMap((id) =>
+          rotations.flatMap((r) =>
+            appKeyLane(
+              (f) => {
+                const k = deriveAppKey(w, id, pay, r);
+                try {
+                  return f(k.privateKey);
+                } finally {
+                  wipe(k.privateKey);
+                }
+              },
+              id,
+              pay,
+              appKeyPath(network, id, pay, r),
+              r === null ? 'earlier path' : `rotation ${r}`,
+            ),
+          ),
+        )
+      : [];
     return [{ ...lane, family: 'proposal-fee', label: 'Proposal fee deposit', derive: (i: number) => w.derive(proposalDepositPath(network, i)), path: (i: number) => proposalDepositPath(network, i) }, ...appLanes];
   }
   const s = secret.session;
   if (!s) return [];
-  if (s.appKey) return appKeyLanes(s.appKey, s.identityId, 'the Dash wallet connection', 'connected');
+  const app = s.appKey;
+  if (app) return appKeyLane((f) => (assertLive(s), f(app.privateKey)), s.identityId, app.contractId, 'the Dash wallet connection', 'connected');
   return [
     {
       ...lane,
@@ -456,19 +489,20 @@ export const proposalFeeFamily: KeyFamily = ({ secret, network, identities }) =>
 };
 
 /**
- * The deposit lane of one app key (indexes 0..19). `variant` tells a phrase's candidate keys apart in the label: the Recover tool finds a
- * found item's key again by family and label, so two lanes of one family never share a label.
+ * The deposit lane of one app key (indexes 0..19). `withKey` lends the app key for one derivation (a phrase derives it then and wipes it
+ * after). `variant` tells a phrase's candidate keys apart in the label: the Recover tool finds a found item's key again by family and
+ * label, so two lanes of one family never share a label (the full identity id is in it too).
  */
-function appKeyLanes(a: AppKey, identityId: string, from: string, variant: string): KeyLane[] {
+function appKeyLane(withKey: <T>(f: (appKey: Uint8Array) => T) => T, identityId: string, contractId: string, from: string, variant: string): KeyLane[] {
   return [
     {
       family: 'proposal-fee-appkey',
-      label: `Proposal fee deposit (Dash wallet, ${identityId.slice(0, 4)}…, ${variant})`,
+      label: `Proposal fee deposit (Dash wallet, ${identityId}, ${variant})`,
       gap: PROPOSAL_DEPOSIT_GAP_LIMIT,
       minIndexes: PROPOSAL_DEPOSIT_GAP_LIMIT,
       funding: () => null,
-      derive: (i: number) => appKeyDepositKey(a.privateKey, identityId, a.contractId, i),
-      path: (i: number) => `HMAC-SHA256(app key at ${from}, "govhub/proposal-collateral/appkey/v1" || ${identityId} || ${a.contractId} || ${i})`,
+      derive: (i: number) => withKey((k) => appKeyDepositKey(k, identityId, contractId, i)),
+      path: (i: number) => `HMAC-SHA256(app key at ${from}, "govhub/proposal-collateral/appkey/v1" || ${identityId} || ${contractId} || ${i})`,
     },
   ];
 }

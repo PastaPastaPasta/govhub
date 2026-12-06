@@ -73,6 +73,8 @@ export default function WalletSignIn() {
   const [sim, setSim] = useState<{ wallet: DemoWallet; request: ConnectRequest } | null>(null);
   const auth = useAuth();
   const [attempt, setAttempt] = useState(0);
+  // a wallet that cannot grant the payment key refuses the whole request: the user can ask again without it (Dash Core payments only)
+  const [withPayKey, setWithPayKey] = useState(true);
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' });
   const [grants, setGrants] = useState<Grant[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -83,6 +85,7 @@ export default function WalletSignIn() {
   const declined = useRef(new Set<string>());
   grantsRef.current = grants;
   const network = registry.platformNetwork;
+  const payContractId = withPayKey ? (demo ? DEMO_PAY_CONTRACT : PAY_CONTRACTS[network]) : undefined;
   const contractId = registry.forum.contractId;
 
   useEffect(() => {
@@ -98,7 +101,7 @@ export default function WalletSignIn() {
       const wallet = demo ? demoWallet() : null;
       const port: AppConnectPort = wallet ? wallet.port : createEvoAppConnectPort(await getSdk(registry));
       if (!live) return;
-      req = makeLoginRequest({ contractId, payContractId: demo ? DEMO_PAY_CONTRACT : PAY_CONTRACTS[network], network, connectionId: connectionId(network), now: Date.now() });
+      req = makeLoginRequest({ contractId, payContractId, network, connectionId: connectionId(network), now: Date.now() });
       setSim(wallet && { wallet, request: req.request });
       setPhase({ kind: 'waiting', uri: req.uri });
       poller.current = startPolling({
@@ -137,7 +140,7 @@ export default function WalletSignIn() {
       req?.end();
       grantsRef.current.forEach((g) => wipeGrant(g));
     };
-  }, [attempt, registry, contractId, network, demo]);
+  }, [attempt, registry, contractId, network, demo, payContractId]);
 
   // back from the wallet app: look right away instead of at the next poll
   useEffect(() => {
@@ -282,6 +285,15 @@ export default function WalletSignIn() {
       <button type="button" className="btn btn-quiet" onClick={() => setAttempt((n) => n + 1)}>
         New code
       </button>
+      {payContractId && (
+        <p className="small muted">
+          The code also asks your wallet for govhub's payment key, so you can pay a proposal fee by QR code.{' '}
+          <button type="button" className="linkish" onClick={() => setWithPayKey(false)} data-testid="wallet-without-paykey">
+            Wallet refuses it? Sign in without it
+          </button>{' '}
+          (proposal fees are then paid with Dash Core).
+        </p>
+      )}
     </div>
   );
 }

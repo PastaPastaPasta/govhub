@@ -59,6 +59,10 @@ again, or when its recovery phrase is used (Settings > Recover funds derives the
 the rotation level, for each identity of the phrase; each candidate has its own lane). A deposit's record keeps the app key's hash160,
 so a different key says so instead of showing another address.
 
+A wallet that cannot grant the key (an older wallet, or an identity without the credits to register it) refuses the whole request:
+the DIP lets it grant nothing less. The sign-in screen then offers "Sign in without it", which asks again with the forum contract as
+the app id and no `ENC_BINDING`; that session pays fees with Dash Core.
+
 Recovery limits and risks:
 
 - A wallet MAY leave the key out (the DIP lets it, for example when another wallet controls the identity). That session gets Dash Core

@@ -509,6 +509,10 @@ async function contract(name: string | undefined) {
   }
   const nonce = nonceNow + 1n;
   const dc = newContract(nonce);
+  // the setting cannot be changed after registration: never sign a contract that lost it on the way through fromJSON
+  const wantCfg = c.config?.requiresIdentityEncryptionBoundedKey ?? null;
+  const gotCfg = (dc.toJSON(pv) as { config?: { requiresIdentityEncryptionBoundedKey?: number | null } }).config?.requiresIdentityEncryptionBoundedKey ?? null;
+  if (gotCfg !== wantCfg) throw new Error(`${name}: the contract to sign has requiresIdentityEncryptionBoundedKey ${gotCfg}, expected ${wantCfg}: stop`);
   const id = dc.id.toString();
   const before = await settledBalance(ownerId);
   const need = BigInt(Math.round(c.expectedFeeDash * 1.25 * 1e11));

@@ -53,6 +53,10 @@ describe('paying a proposal fee from a Dash wallet connection (app key)', () => 
     const again = await connect(wallet);
     expect(addressOf(proposalDepositKey(source, { appKey: again.appKey }, 'mainnet').publicKey, 'mainnet')).toBe(address);
 
+    // the recovery phrase signed in: it finishes the payment itself (it derives the same app key)
+    expect(addressOf(proposalDepositKey(source, { wallet }, 'mainnet').publicKey, 'mainnet')).toBe(address);
+    expect(() => proposalDepositKey(source, { wallet: SeedWallet.fromPhrase('legal winner thank year wave sausage worth useful legal winner thank yellow', 'mainnet') }, 'mainnet')).toThrow(/does not hold/);
+
     // the recovery phrase alone: Recover funds scans this address
     const prev = PAY_CONTRACTS.mainnet;
     PAY_CONTRACTS.mainnet = PAY;
@@ -68,6 +72,9 @@ describe('paying a proposal fee from a Dash wallet connection (app key)', () => 
       const viaEarlier = addressOf(proposalDepositKey({ kind: 'appkey', index: 2, identityId: ALICE, contractId: PAY, tag: appKeyTag(earlier.publicKey) }, { appKey: { contractId: PAY, ...earlier } }, 'mainnet').publicKey, 'mainnet');
       const lane = appLanes.find((l) => l.label.endsWith('earlier path)'))!;
       expect(addressOf(lane.derive(2).publicKey, 'mainnet')).toBe(viaEarlier);
+      // two identities of one phrase never share a lane label, even with the same id prefix
+      const two = proposalFeeFamily({ secret: { wallet }, network: 'mainnet', identities: [{ identityIndex: 0, identityId: ALICE }, { identityIndex: 1, identityId: `${ALICE.slice(0, 4)}${'1'.repeat(40)}` }] });
+      expect(new Set(two.map((l) => `${l.family}|${l.label}`)).size).toBe(two.length);
     } finally {
       PAY_CONTRACTS.mainnet = prev;
     }

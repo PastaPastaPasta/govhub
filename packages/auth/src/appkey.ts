@@ -4,7 +4,7 @@
 //   m / 9' / coin' / 5' / 7' / 0' / identityId' / contractId' / 1' / rotation'      (identityId', contractId': DIP-14 256-bit)
 //
 // so every reconnect of the same wallet returns the same key, and the phrase alone derives it again. govhub derives the one-time
-// proposal fee deposit keys and the change address from it, so they come back whenever that wallet connects again, or when the phrase
+// proposal fee deposit keys from it, so they come back whenever that wallet connects again, or when the phrase
 // is used to sign in (recovery). The pay contract requires a unique key (requiresIdentityEncryptionBoundedKey = 0), so Platform keeps
 // the first one for good and it never rotates.
 import { hmac } from '@noble/hashes/hmac.js';
