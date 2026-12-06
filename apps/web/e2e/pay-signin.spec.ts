@@ -68,6 +68,25 @@ test.describe('paying without being locked out by a sign-in switch', () => {
     expect(errors).toEqual([]);
   });
 
+  test('the owner coming back closes the hand-off: the next sign-in cannot take it over', async ({ page }) => {
+    await gotoFixtures(page, '/create');
+    await signInAs(page, /^Alice$/);
+    await toPayStep(page, 'handoff-owner-returns');
+    const url = page.url();
+    await page.getByTestId('p-pay-handoff').click();
+    // the sign-in sheet opens; the same person signs back in and starts paying here
+    await page.getByRole('button', { name: /^Alice$/ }).click();
+    await expect(page.getByTestId('p-pay')).toBeVisible();
+    await page.getByTestId('p-backup-download').click();
+    await page.getByTestId('p-pay-browser').click();
+    await page.getByTestId('p-pay-start').click();
+    await signOut(page);
+    await signInAs(page, /Moderator/);
+    await page.goto(url);
+    await signInAs(page, /Moderator/);
+    await expect(page.getByTestId('p-not-yours')).toBeVisible();
+  });
+
   test('a Dash wallet sign-in pays with Dash Core as it is, or moves the proposal to a recovery phrase for the QR code', async ({ page }) => {
     await gotoFixtures(page, '/create?walletsim=1');
     await signInAs(page, /^Alice$/);

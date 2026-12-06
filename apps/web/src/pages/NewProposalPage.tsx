@@ -9,7 +9,7 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canDiscard, draftOwner, handOff, takeHandoff, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, canDiscard, draftOwner, closeHandoff, handOff, takeHandoff, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
 import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
@@ -36,12 +36,18 @@ export function NewProposalPage() {
   const drafts = useMemo(() => store.list(network).filter((d) => draftVisibleTo(d, me)), [store, network, nonce, me]); // eslint-disable-line react-hooks/exhaustive-deps
   const found = id ? (drafts.find((d) => d.id === id) ?? store.load(id)) : null;
   const draft = found && draftVisibleTo(found, me) ? found : null;
-  // a draft its owner handed over ("continue with a different sign-in") becomes this sign-in's own as soon as it is opened
+  // a draft its owner handed over ("continue with a different sign-in") becomes this sign-in's own as soon as it is opened; the owner
+  // opening it again closes the hand-off
   useEffect(() => {
     if (!me || !draft) return;
-    const taken = takeHandoff(draft, me);
-    if (!taken) return;
-    store.save(taken);
+    const cur = store.load(draft.id) ?? draft;
+    const next = takeHandoff(cur, me) ?? closeHandoff(cur, me);
+    if (!next) return;
+    try {
+      store.save(next);
+    } catch {
+      return; // the wizard's first save claims it, or says why it cannot
+    }
     setNonce((n) => n + 1);
   }, [me, draft, store]);
   /** Saves a new or restored draft and opens it. */
@@ -93,8 +99,8 @@ export function NewProposalPage() {
       />
     );
   }
-  if (takeHandoff(draft, me)) return null; // taken over by the effect above, then shown as this sign-in's own
-  return <Wizard key={`${draft.id}:${me}`} initial={draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
+  const shown = takeHandoff(draft, me) ?? closeHandoff(draft, me) ?? draft;
+  return <Wizard key={`${draft.id}:${me}`} initial={shown} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }
 
 /** Signed out: proposals in progress are private, so none is shown; starting or continuing one needs a sign-in. */
@@ -336,6 +342,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       // the owner is written out (a draft from before owners is claimed by the sign-in that changes it)
       const cur = ref.current;
       const next = { ...f({ ...cur, owner: cur.owner ?? draftOwner(cur) ?? owner }), updatedAt: Date.now() };
+      // the owner carrying on here closes a hand-off they started earlier (handOff itself sets a new one)
+      if (next.handoff && next.handoff === cur.handoff) delete next.handoff;
       // another tab or window may have moved on: never take over another owner's draft, and never drop a fee transaction or a
       // deposit (another tab paid) by saving an older copy
       const stored = store.load(next.id);

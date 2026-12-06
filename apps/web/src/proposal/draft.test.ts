@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, closeHandoff, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -347,6 +347,22 @@ describe('continuing a proposal with a different sign-in', () => {
     expect(() => handOff(paying, 'BOB', t0)).toThrow();
     expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const, txid: 'ab'.repeat(32) } })).toBe(false);
     expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const } })).toBe(true);
+  });
+
+  it('an open hand-off no longer applies once its owner comes back and starts paying, and the owner closes it', () => {
+    const d = handOff({ ...locked(), owner: W }, W, t0);
+    const funded = { ...d, payment: { method: 'browser' as const, funding: funding('awaiting-deposit') } };
+    expect(draftVisibleTo(funded, 'THIRD', t0 + 60_000)).toBe(false);
+    expect(takeHandoff(funded, 'THIRD', t0 + 60_000)).toBeNull();
+    const txid = { ...d, payment: { method: 'core' as const, txid: 'ab'.repeat(32) } };
+    expect(draftVisibleTo(txid, 'THIRD', t0 + 60_000)).toBe(false);
+    expect(takeHandoff(txid, 'THIRD', t0 + 60_000)).toBeNull();
+    const closed = closeHandoff(d, W)!;
+    expect(closed.handoff).toBeUndefined();
+    expect(closed.owner).toBe(W);
+    expect(draftVisibleTo(closed, 'THIRD', t0 + 60_000)).toBe(false);
+    expect(closeHandoff(d, 'THIRD')).toBeNull();
+    expect(closeHandoff(closed, W)).toBeNull();
   });
 });
 

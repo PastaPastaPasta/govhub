@@ -159,7 +159,7 @@ export function draftVisibleTo(d: ProposalDraft, identityId: string | null | und
 /** How long a hand-off waits for the next sign-in. */
 export const HANDOFF_MS = 30 * 60_000;
 
-const handoffOpen = (d: ProposalDraft, now: number): boolean => !!d.handoff && d.handoff.from === draftOwner(d) && now < d.handoff.until;
+const handoffOpen = (d: ProposalDraft, now: number): boolean => !!d.handoff && d.handoff.from === draftOwner(d) && now < d.handoff.until && canHandOff(d);
 
 /**
  * Whether the owner may hand the draft to another sign-in: not once a browser payment has started, whose deposit address comes from
@@ -179,6 +179,13 @@ export function takeHandoff(d: ProposalDraft, identityId: string, now = Date.now
   if (!handoffOpen(d, now) || draftOwner(d) === identityId) return null;
   const { handoff: _h, ...rest } = d;
   return { ...rest, owner: identityId };
+}
+
+/** The draft without a hand-off its owner `identityId` started (they came back to it); null when there is nothing to close. */
+export function closeHandoff(d: ProposalDraft, identityId: string): ProposalDraft | null {
+  if (!d.handoff || draftOwner(d) !== identityId) return null;
+  const { handoff: _h, ...rest } = d;
+  return rest;
 }
 
 /**
