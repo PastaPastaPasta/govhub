@@ -514,4 +514,19 @@
   padding-block-start: var(--s-2);
   border-block-start: 1px solid var(--line);
 }
+.pw-choices .pw-choice-note {
+  cursor: default;
+}
+.pw-choices .pw-choice-note:hover {
+  border-color: var(--line);
+}
+.pw-choice-note .form-actions {
+  margin: var(--s-2) 0 0;
+}
+.pw-handoff {
+  margin: var(--s-2) 0 0;
+}
+.pw-handoff p {
+  margin: var(--s-1) 0 0;
+}
 

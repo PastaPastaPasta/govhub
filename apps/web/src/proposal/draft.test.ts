@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, canDiscard, canUnlock, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, closeHandoff, draftOpenableBy, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -311,6 +311,73 @@ describe('discarding a proposal in progress', () => {
     expect(staleSaveProblem(null, d, { ...d, editStep: 1 })).toMatch(/discarded in another tab/);
     expect(staleSaveProblem(null, d, at(d, { deposits: [dep] }))).toBeNull();
     expect(staleSaveProblem(null, d, { ...d, payment: { method: 'core', txid: 'ab'.repeat(32) } })).toBeNull();
+  });
+});
+
+describe('continuing a proposal with a different sign-in', () => {
+  const W = 'WALLET_IDENTITY';
+  const S = 'SEED_IDENTITY';
+  const t0 = 1_800_000_000_000;
+
+  it('reproduces the report: started with one sign-in, opened with another, it is locked out', () => {
+    const d = { ...locked(), owner: W };
+    expect(draftOpenableBy(d, S, t0)).toBe(false);
+  });
+
+  it('a hand-off by its owner lets the next sign-in take it over, and only that one', () => {
+    const d = handOff({ ...locked(), owner: W }, W, t0);
+    expect(draftOpenableBy(d, S, t0 + 60_000)).toBe(true);
+    const taken = takeHandoff(d, S, t0 + 60_000)!;
+    expect(taken.owner).toBe(S);
+    expect(taken.handoff).toBeUndefined();
+    expect(draftOwner(taken)).toBe(S);
+    // now the new sign-in's own: the old one, and anyone else, no longer see it
+    expect(draftOpenableBy(taken, W, t0 + 60_000)).toBe(false);
+    expect(draftOpenableBy(taken, 'SOMEONE_ELSE', t0 + 60_000)).toBe(false);
+    expect(takeHandoff(taken, 'SOMEONE_ELSE', t0 + 60_000)).toBeNull();
+  });
+
+  it('while handed off, only its link opens it: the next sign-in does not see it listed, nor can it discard it', () => {
+    const d = handOff({ ...locked(), owner: W }, W, Date.now());
+    expect(draftOpenableBy(d, S)).toBe(true);
+    expect(draftVisibleTo(d, S)).toBe(false);
+    const store = draftStore(memStorage());
+    store.save(d);
+    expect(() => store.discard(d.id, S)).toThrow(/another sign-in/);
+  });
+
+  it('expires, and is only for the owner, and never once a payment from this sign-in has started', () => {
+    const d = handOff({ ...locked(), owner: W }, W, t0);
+    expect(draftOpenableBy(d, S, t0 + HANDOFF_MS + 1)).toBe(false);
+    expect(takeHandoff(d, S, t0 + HANDOFF_MS + 1)).toBeNull();
+    expect(() => handOff({ ...locked(), owner: W }, S, t0)).toThrow(/only its owner/);
+    const paying = { ...locked(), owner: W, payment: { method: 'browser' as const, funding: funding('awaiting-deposit') } };
+    expect(canHandOff(paying)).toBe(false);
+    expect(() => handOff(paying, W, t0)).toThrow(/payment from this sign-in has started/);
+    expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const, txid: 'ab'.repeat(32) } })).toBe(false);
+    // while Dash Core is chosen its gobject prepare may have paid: the way to pay is changed first (which asks)
+    expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const } })).toBe(false);
+    expect(canHandOff({ ...locked(), owner: W })).toBe(true);
+    // a deposit address shown and then retired by Back to Review still came from this sign-in's keys
+    const retired = { ...locked(), owner: W, retiredDeposits: ['yXretiredDepositAddress'] };
+    expect(canHandOff(retired)).toBe(false);
+    expect(() => handOff(retired, W, t0)).toThrow(/payment from this sign-in has started/);
+  });
+
+  it('an open hand-off no longer applies once its owner comes back and starts paying, and the owner closes it', () => {
+    const d = handOff({ ...locked(), owner: W }, W, t0);
+    const funded = { ...d, payment: { method: 'browser' as const, funding: funding('awaiting-deposit') } };
+    expect(draftOpenableBy(funded, 'THIRD', t0 + 60_000)).toBe(false);
+    expect(takeHandoff(funded, 'THIRD', t0 + 60_000)).toBeNull();
+    const txid = { ...d, payment: { method: 'core' as const, txid: 'ab'.repeat(32) } };
+    expect(draftOpenableBy(txid, 'THIRD', t0 + 60_000)).toBe(false);
+    expect(takeHandoff(txid, 'THIRD', t0 + 60_000)).toBeNull();
+    const closed = closeHandoff(d, W)!;
+    expect(closed.handoff).toBeUndefined();
+    expect(closed.owner).toBe(W);
+    expect(draftOpenableBy(closed, 'THIRD', t0 + 60_000)).toBe(false);
+    expect(closeHandoff(d, 'THIRD')).toBeNull();
+    expect(closeHandoff(closed, W)).toBeNull();
   });
 });
 
