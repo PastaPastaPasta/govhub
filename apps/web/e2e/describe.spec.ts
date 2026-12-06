@@ -32,6 +32,8 @@ test.describe('write the description', () => {
     await expect(page.getByTestId('describe-guide')).toHaveCount(0);
     // the intent is used once: a reload does not open the editor again
     expect(new URL(page.url()).hash).toBe('');
+    // clearing the intent keeps the page's network and profile
+    expect(new URL(page.url()).searchParams.get('profile')).toBe('dev');
     expect(errors).toEqual([]);
   });
 
@@ -56,6 +58,7 @@ test.describe('write the description', () => {
     await expect(guide2).toBeFocused();
     const panel = page.getByRole('region', { name: 'About this proposal' }).getByTestId('claim-panel');
     await expect(panel).toHaveAttribute('open', '');
+    await expect(page.getByRole('complementary', { name: 'Summary' })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Summary' }).getByTestId('claim-panel')).toHaveCount(0);
   });
 
