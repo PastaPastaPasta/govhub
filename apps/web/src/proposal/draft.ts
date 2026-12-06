@@ -167,10 +167,10 @@ const handoffOpen = (d: ProposalDraft, now: number): boolean => !!d.handoff && d
 
 /**
  * Whether the owner may hand the draft to another sign-in: not once a browser deposit address was shown for it (current or retired by
- * Back to Review), which comes from this sign-in's keys (another sign-in could not finish or recover it), nor once a fee transaction
- * exists.
+ * Back to Review), which comes from this sign-in's keys (another sign-in could not finish or recover it), nor while Dash Core is the
+ * chosen way (its `gobject prepare` may have paid), nor once a fee transaction exists.
  */
-export const canHandOff = (d: ProposalDraft): boolean => !d.payment?.funding && !d.retiredDeposits?.length && !collateralTxid(d);
+export const canHandOff = (d: ProposalDraft): boolean => !d.payment?.funding && d.payment?.method !== 'core' && !d.retiredDeposits?.length && !collateralTxid(d);
 
 /** The owner continues with another sign-in: the next identity to sign in here (within HANDOFF_MS) becomes the owner. */
 export function handOff(d: ProposalDraft, from: string, now = Date.now()): ProposalDraft {

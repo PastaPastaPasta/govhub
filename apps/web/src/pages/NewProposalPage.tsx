@@ -40,7 +40,7 @@ export function NewProposalPage() {
   // opening it again closes the hand-off
   const [claimError, setClaimError] = useState<{ id: string; me: string; text: string } | null>(null);
   useEffect(() => {
-    if (!me || !draft) return;
+    if (!me || !draft || draft.network !== network) return;
     const cur = store.load(draft.id) ?? draft;
     const next = takeHandoff(cur, me) ?? closeHandoff(cur, me);
     if (next) {
@@ -54,7 +54,7 @@ export function NewProposalPage() {
     }
     // saved, or not this sign-in's to show as its own (the hand-off expired or was taken since this render): show what storage has now
     if (next || !draftVisibleTo(draft, me) || closeHandoff(draft, me)) setNonce((n) => n + 1);
-  }, [me, draft, store]);
+  }, [me, draft, store, network]);
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
     store.save(d);
@@ -107,7 +107,12 @@ export function NewProposalPage() {
   // handed over to this sign-in: the wizard opens once storage says it is this sign-in's own
   // and its owner coming back opens it once the closed hand-off is saved
   if (!draftVisibleTo(draft, me) || closeHandoff(draft, me)) {
-    return claimError?.id === draft.id && claimError.me === me ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>;
+    return (
+      <section className="page-narrow" data-testid="p-claiming">
+        <h1>Create a proposal</h1>
+        {claimError?.id === draft.id && claimError.me === me ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>}
+      </section>
+    );
   }
   return <Wizard key={`${draft.id}:${me}`} initial={draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }

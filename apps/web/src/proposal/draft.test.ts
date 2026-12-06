@@ -355,7 +355,9 @@ describe('continuing a proposal with a different sign-in', () => {
     expect(canHandOff(paying)).toBe(false);
     expect(() => handOff(paying, W, t0)).toThrow(/payment from this sign-in has started/);
     expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const, txid: 'ab'.repeat(32) } })).toBe(false);
-    expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const } })).toBe(true);
+    // while Dash Core is chosen its gobject prepare may have paid: the way to pay is changed first (which asks)
+    expect(canHandOff({ ...locked(), owner: W, payment: { method: 'core' as const } })).toBe(false);
+    expect(canHandOff({ ...locked(), owner: W })).toBe(true);
     // a deposit address shown and then retired by Back to Review still came from this sign-in's keys
     const retired = { ...locked(), owner: W, retiredDeposits: ['yXretiredDepositAddress'] };
     expect(canHandOff(retired)).toBe(false);

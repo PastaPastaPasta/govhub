@@ -95,7 +95,10 @@ test.describe('paying without being locked out by a sign-in switch', () => {
     await expect(page.getByTestId('p-pay-browser')).toHaveCount(0);
     await page.getByTestId('p-pay-core').click();
     await expect(page.getByTestId('p-prepare')).toHaveText(/^gobject prepare 0 1 \d+ [0-9a-f]+$/);
+    // leaving Dash Core asks first: its gobject prepare may already have paid
     await page.getByTestId('p-pay-change').click();
+    await expect(page.getByTestId('p-pay-change-confirm')).toContainText('Only choose another way if you have not run the gobject prepare command');
+    await page.getByTestId('p-pay-change-confirm-yes').click();
     // or continue with a recovery phrase: the proposal follows to that sign-in
     await page.getByTestId('p-pay-handoff').click();
     await page.evaluate(() => sessionStorage.setItem('govhub.walletsim', '0'));
