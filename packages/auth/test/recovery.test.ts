@@ -14,6 +14,8 @@ import { legacyRegistrationFundingPath, registrationFundingPath, SeedWallet, top
 import { makeSession } from '../src/signin.ts';
 import { buildAssetLock, buildPayment, buildProposalCollateral, identityIdFromOutpoint, p2pkhScript } from '../src/tx.ts';
 import { proposalDepositKey, proposalFeeFamily, sessionProposalDepositKey } from '../src/proposal.ts';
+import { appKeyTag, deriveAppKey, PAY_CONTRACTS } from '../src/appkey.ts';
+import { toBase58 } from '../src/bytes.ts';
 import { sessionTopUpKey } from '../src/funding.ts';
 import { FakePlatform } from './fake-platform.ts';
 
@@ -572,5 +574,27 @@ describe('use on Platform', () => {
     expect(o.create).toBeNull();
     expect(o.topUp).toBe('any');
     expect(o.notes.join(' ')).toMatch(/#0 of this phrase already exists/);
+  });
+});
+
+describe('proposal fee deposits from a Dash wallet connection (app key)', () => {
+  it('a phrase with many identities scans them all, and finds a deposit made with the app key of one of them', async () => {
+    const payContract = toBase58(new Uint8Array(32).fill(0x6b));
+    const prev = PAY_CONTRACTS[NET];
+    PAY_CONTRACTS[NET] = payContract;
+    try {
+      const w = wallet();
+      const p = new FakePlatform(NET);
+      const ids = Array.from({ length: 6 }, (_, i) => toBase58(new Uint8Array(32).fill(0x10 + i)));
+      ids.forEach((id, i) => p.addIdentity(id, [0, 1, 2].map((k) => ({ id: k, purpose: 0, securityLevel: k, priv: w.identityKey(i, k).privateKey }))));
+      const app = deriveAppKey(w, ids[4]!, payContract, 0);
+      const k = proposalDepositKey({ kind: 'appkey', index: 13, identityId: ids[4]!, contractId: payContract, tag: appKeyTag(app.publicKey) }, { appKey: { contractId: payContract, ...app } }, NET);
+      const r = await scan(fakeDapi({ blocks: [[pay(k.publicKey, 2_000_000n)]] }), p);
+      expect(r.identities.length).toBe(6);
+      expect(r.items.map((i) => `${i.family}:${i.index}`)).toEqual(['proposal-fee-appkey:13']);
+      expect(r.items[0]!.address).toBe(addressOf(k.publicKey, NET));
+    } finally {
+      PAY_CONTRACTS[NET] = prev;
+    }
   });
 });

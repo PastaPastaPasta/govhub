@@ -91,14 +91,14 @@ export interface DepositSecret {
 export function proposalDepositKey(source: DepositKeySource, secret: DepositSecret, network: Network): DepositKey {
   if (source.kind === 'appkey') {
     if (!secret.appKey && secret.wallet) {
+      if (secret.wallet.network !== network) throw new Error(`network mismatch: seed ${secret.wallet.network}, proposal ${network}`);
       // the phrase of that wallet derives the same app key: find the candidate the deposit was made with
-      for (const k of appKeyCandidates(secret.wallet, source.identityId, source.contractId)) {
-        const hit = appKeyTag(k.publicKey) === source.tag;
-        try {
-          if (hit) return appKeyDepositKey(k.privateKey, source.identityId, source.contractId, source.index);
-        } finally {
-          wipe(k.privateKey);
-        }
+      const candidates = appKeyCandidates(secret.wallet, source.identityId, source.contractId);
+      try {
+        const hit = candidates.find((k) => appKeyTag(k.publicKey) === source.tag);
+        if (hit) return appKeyDepositKey(hit.privateKey, source.identityId, source.contractId, source.index);
+      } finally {
+        wipe(...candidates.map((k) => k.privateKey));
       }
       throw new Error('This deposit address belongs to a Dash wallet connection this recovery phrase does not hold: connect that wallet again.');
     }
@@ -498,7 +498,8 @@ function appKeyLane(withKey: <T>(f: (appKey: Uint8Array) => T) => T, identityId:
     {
       family: 'proposal-fee-appkey',
       label: `Proposal fee deposit (Dash wallet, ${identityId}, ${variant})`,
-      gap: PROPOSAL_DEPOSIT_GAP_LIMIT,
+      // a fixed range: the wizard picks among 0..19 only, so nothing lies past it (and a phrase has a lane per identity and candidate)
+      gap: 0,
       minIndexes: PROPOSAL_DEPOSIT_GAP_LIMIT,
       funding: () => null,
       derive: (i: number) => withKey((k) => appKeyDepositKey(k, identityId, contractId, i)),

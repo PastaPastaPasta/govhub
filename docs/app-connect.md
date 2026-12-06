@@ -71,6 +71,10 @@ Recovery limits and risks:
   (for example a phishing page showing govhub's exact request) can derive these deposit keys and **spend** money sitting at them, such
   as a deposit that is short, abandoned, or not yet turned into the fee transaction. Wallets warn when an encryption binding names a
   contract the requesting app's owner does not own; this one is govhub's own, so the warning does not fire for a copied request.
+- Recover funds with a phrase covers the identities discovery finds for it (DashPay's identity path, within its gap) and the signed-in
+  identity; for another identity, sign in as it.
+- Switching the app id to the pay contract (and back, with "Sign in without it") means a wallet does not retire the session keys of a
+  grant under the other app id; those stop at their expiry.
 - The recovery phrase derives the key the DIP's path gives. A wallet that sent a key from another path it derives keys on would need
   that wallet to recover.
 
