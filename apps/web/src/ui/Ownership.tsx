@@ -326,12 +326,14 @@ function AcceptNaming({ p, own, poor, focus = false }: { p: Proposal; own: Owner
   const { busy, error, needsTopUp, run } = useAction();
   const [done, setDone] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  // arriving to write the description: accepting is the one step before the editor
+  const sectionRef = useRef<HTMLElement>(null);
+  // arriving to write the description: accepting is the one step before the editor (the section itself when the button cannot be used)
   useEffect(() => {
     if (!focus) return;
-    buttonRef.current?.scrollIntoView({ block: 'center' });
-    buttonRef.current?.focus({ preventScroll: true });
-  }, [focus]);
+    const target = poor ? sectionRef.current : buttonRef.current;
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, [focus, poor]);
   const accept = () =>
     run(async () => {
       await write(forum.ops.acceptNamedOwnership(p.govHash));
@@ -340,7 +342,7 @@ function AcceptNaming({ p, own, poor, focus = false }: { p: Proposal; own: Owner
       setTimeout(own.reload, 4000);
     });
   return (
-    <section className="claim-panel" data-testid="accept-naming">
+    <section ref={sectionRef} tabIndex={-1} className="claim-panel" data-testid="accept-naming">
       <p>
         <b>The proposal URL names your identity.</b> Accept ownership to be shown as the verified owner: your comments get the owner label and you can publish the
         description shown here. Until you accept, govhub shows you only as named by the proposal's creator.
@@ -361,9 +363,14 @@ function AcceptNaming({ p, own, poor, focus = false }: { p: Proposal; own: Owner
 }
 
 /** The verified owner's post: title + markdown body. The editor is shown to the owner. */
+type PostState = { post: ProposalPost | null; body: string | null; error?: string };
+
 export function useOwnerPost(govHash: string, ownerId: string | null) {
   const { forum } = useForum();
-  const [state, setState] = useState<{ post: ProposalPost | null; body: string | null; error?: string } | null>(null);
+  const key = `${govHash}:${ownerId ?? ''}`;
+  // tagged with what it was read for: after an ownership change the previous owner's post is still held until the new read lands
+  const [tagged, setTagged] = useState<{ key: string; s: PostState } | null>(null);
+  const setState = useCallback((s: PostState | null) => setTagged(s ? { key, s } : null), [key]);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
     if (!ownerId) return setState(null);
@@ -383,8 +390,8 @@ export function useOwnerPost(govHash: string, ownerId: string | null) {
     return () => {
       live = false;
     };
-  }, [forum, govHash, ownerId, nonce]);
-  return { state, reload: () => setNonce((n) => n + 1), set: setState };
+  }, [forum, govHash, ownerId, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { state: tagged?.s ?? null, current: tagged?.key === key, reload: () => setNonce((n) => n + 1), set: setState };
 }
 
 /**
@@ -400,8 +407,9 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
   const [reveal, setReveal] = useState(false);
   const s = post.state;
   const isOwner = session?.identityId === ownerId;
-  // arriving to write the description (the "proposal is live" card): open the editor once it can be shown
-  const ready = !!s && moderation.ready;
+  // arriving to write the description (the "proposal is live" card): open the editor once this owner's own post has been read (never
+  // a previous owner's, which would prefill the editor with someone else's description)
+  const ready = !!s && post.current && moderation.ready;
   useEffect(() => {
     if (!autoEdit || !isOwner || !ready) return;
     setEditing(true);

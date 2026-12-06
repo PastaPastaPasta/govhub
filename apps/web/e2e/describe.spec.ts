@@ -21,7 +21,9 @@ test.describe('write the description', () => {
     const guide = page.getByTestId('describe-guide');
     await expect(guide).toHaveAttribute('data-step', 'signin');
     await expect(guide).toBeFocused();
-    await expect(guide).toContainText("To write the description, sign in as the proposal's owner");
+    await expect(guide).toContainText("To write the description, sign in as the proposal's owner, dashgrowth.dash");
+    // signed out, the sign-in is the one next step: no claim form is forced open below it
+    await expect(page.getByRole('region', { name: 'About this proposal' }).getByTestId('claim-panel')).toHaveCount(0);
     await page.getByTestId('describe-signin').click();
     await page.getByRole('button', { name: /Dash Growth team/ }).click();
     const editor = page.getByTestId('post-editor');
@@ -43,13 +45,19 @@ test.describe('write the description', () => {
     await expect(guide).toContainText("Only the proposal's owner can write its description");
     await expect(page.getByTestId('post-editor')).toHaveCount(0);
 
-    await gotoFixtures(page, '/p/OrchardPay');
+    // arriving with the intent while signed in (an in-app navigation, so the page loads ownership afresh): the claim step, focused
+    await gotoFixtures(page, '/p/dash-growth-q4-2026');
     await signInAs(page, /^Alice$/);
-    await page.evaluate(() => (location.hash = '#describe'));
-    await expect(page.getByTestId('describe-guide')).toHaveAttribute('data-step', 'claim');
+    await page.evaluate(() => {
+      history.pushState({}, '', '/p/OrchardPay#describe');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    const guide2 = page.getByTestId('describe-guide');
+    await expect(guide2).toHaveAttribute('data-step', 'claim');
+    await expect(guide2).toBeFocused();
     const panel = page.getByRole('region', { name: 'About this proposal' }).getByTestId('claim-panel');
     await expect(panel).toHaveAttribute('open', '');
-    await expect(page.getByLabel('Post comment')).not.toBeFocused();
+    await expect(page.getByRole('complementary', { name: 'Summary' }).getByTestId('claim-panel')).toHaveCount(0);
   });
 
   test('the in-page button opens the editor focused as well', async ({ page }) => {

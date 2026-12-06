@@ -3816,6 +3816,14 @@ details.learn > summary:hover,
 .claim-panel {
   scroll-margin-block-start: 6rem;
 }
+/* on phones the top bar wraps its navigation onto a second row */
+@media (max-width: 40rem) {
+  .post-editor,
+  .describe-guide,
+  .claim-panel {
+    scroll-margin-block-start: 11rem;
+  }
+}
 .describe-guide p {
   margin: 0;
 }

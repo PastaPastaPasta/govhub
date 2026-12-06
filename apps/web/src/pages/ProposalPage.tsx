@@ -201,8 +201,11 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   const { session } = useForum();
   const describe = loc.hash === '#describe';
   const isOwner = !!session && !!ownerId && session.identityId === ownerId;
-  const claimAbout = describe && !isOwner ? true : claimPlace?.govHash === p.govHash ? claimPlace.about : null;
-  const claim = <ClaimPanel p={p} own={own} collateral={trust.collateral.verdict} describe={describe && !isOwner} />;
+  // only once ownership is known and someone is signed in: during the read even the real owner looks like "not the owner", and a
+  // signed-out reader's next step is the sign-in above, not a claim form
+  const describeStep = describe && !isOwner && !own.loading && !own.error && !!session;
+  const claimAbout = describeStep ? true : claimPlace?.govHash === p.govHash ? claimPlace.about : null;
+  const claim = <ClaimPanel p={p} own={own} collateral={trust.collateral.verdict} describe={describeStep} />;
 
   const t = row.tally?.value;
   const active = p.endEpoch > now;
@@ -420,14 +423,21 @@ function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | nul
       {key === 'signin' && (
         <>
           <p>
-            <b>To write the description, sign in as the proposal's owner</b>
-            {named ? (
+            {ownerId ? (
               <>
-                {' '}
-                (its link names <IdentityName id={named.identityId} />)
+                <b>To write the description, sign in as the proposal's owner,</b> <IdentityName id={ownerId} />. The editor opens here once you have.
               </>
-            ) : null}
-            . The editor opens here once you have.
+            ) : named ? (
+              <>
+                <b>To write the description, sign in as the identity its link names,</b> <IdentityName id={named.identityId} />. You accept ownership once, then the
+                editor opens here.
+              </>
+            ) : (
+              <>
+                <b>No one has claimed this proposal yet.</b> If you created it, sign in to claim it with a signature from its payment address; once the claim is confirmed
+                you can write the description here.
+              </>
+            )}
           </p>
           <p className="form-actions">
             <button type="button" className="btn btn-primary" onClick={openSignIn} data-testid="describe-signin">
@@ -443,8 +453,9 @@ function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | nul
       )}
       {key === 'other' && ownerId && (
         <p>
-          <b>Only the proposal's owner can write its description:</b> <IdentityName id={ownerId} />. Sign in as that identity to write it, or, if the proposal is yours and
-          this owner is not, publish a stronger claim below.
+          <b>Only the proposal's owner can write its description:</b> <IdentityName id={ownerId} />. Sign in as that identity to write it
+          {/* an accepted naming (method 1) is the strongest proof: no claim can outrank it, and none is offered */}
+          {own.verdict?.owner?.method === 1 ? '.' : ', or, if the proposal is yours and this owner is not, publish a stronger claim below.'}
         </p>
       )}
       {key === 'claim' && (
