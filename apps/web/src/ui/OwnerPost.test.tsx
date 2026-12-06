@@ -4,13 +4,13 @@ import { EMPTY_HIDE_INDEX } from '@govhub/forum';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '../test/render.tsx';
 
-const forum = { session: null, moderation: { ready: true, index: EMPTY_HIDE_INDEX } };
+const forum: { session: { identityId: string } | null; moderation: unknown } = { session: null, moderation: { ready: true, index: EMPTY_HIDE_INDEX } };
 vi.mock('../app/forum.tsx', () => ({ useForum: () => forum }));
 vi.mock('../app/context.tsx', () => ({ useApp: () => ({ registry: { forum: {} }, source: {} }) }));
 vi.mock('../auth/context.tsx', () => ({ useAuth: () => ({ openSheet: () => {} }) }));
 const { OwnerPost } = await import('./Ownership.tsx');
 
-const post = { state: { post: { id: 'P', ownerId: 'O', revision: 1, govHash: 'ab'.repeat(32), title: 'Our plan', chunks: [] }, body: 'The plan in words.' }, set: () => {} } as unknown as Parameters<typeof OwnerPost>[0]['post'];
+const post = { state: { post: { id: 'P', ownerId: 'O', revision: 1, govHash: 'ab'.repeat(32), title: 'Our plan', chunks: [] }, body: 'The plan in words.' }, current: true, set: () => {} } as unknown as Parameters<typeof OwnerPost>[0]['post'];
 const byline = async (level: Parameters<typeof OwnerPost>[0]['trustLevel']) => {
   const r = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={post} trustLevel={level} />);
   const t = r.el.querySelector('[data-testid="owner-post-byline"]')!.textContent!;
@@ -30,3 +30,24 @@ describe('F10: "verified owner" wording', () => {
     }
   });
 });
+
+describe('after an ownership change', () => {
+  it("shows nothing, and offers no editor, until the new owner's own post has been read", async () => {
+    forum.session = { identityId: 'O' };
+    try {
+      // the state still holds the previous owner's post while the new owner's read is in flight
+      const stale = { ...(post as object), current: false } as typeof post;
+      const r = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={stale} />);
+      expect(r.el.querySelector('[data-testid="owner-post"]')).toBeNull();
+      expect(r.el.textContent).not.toContain('Our plan');
+      expect(r.el.querySelector('button')).toBeNull();
+      await r.unmount();
+      const fresh = await render(<OwnerPost govHash={'ab'.repeat(32)} ownerId="O" post={post} />);
+      expect(fresh.el.querySelector('button')?.textContent).toBe('Edit the description');
+      await fresh.unmount();
+    } finally {
+      forum.session = null;
+    }
+  });
+});
+

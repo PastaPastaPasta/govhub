@@ -1,7 +1,7 @@
 // Proposal ownership (PLAN §6.3): the verified owner from @govhub/verify's claim verifier, the claim flow
 // (the exact string to sign in Dash Core, dash-cli, DMT or a hardware wallet, then paste the signature), and the
 // owner's proposalPost shown in place of the raw fields, with its editor for the owner.
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CLAIM_METHOD, COSTS, packPostBody, postCost, PostTooLargeError, POST_MAX_COMPRESSED, unpackPostBody, type Profile, type ProposalPost } from '@govhub/forum';
 import { CLAIM_METHOD_LABEL, checkClaimSignature, claimMessage, decodeAddress, decodeSignature, hexToBytes, p2pkhAddress, verifyClaims, type ClaimVerdict } from '@govhub/verify';
 import { claimWarning, mergeMyProfile, rejectedChip } from '../lib/social.ts';
@@ -35,12 +35,24 @@ export function useOwnership(p: Proposal, collateral: CollateralVerdict | null):
   const [docs, setDocs] = useState<{ claims: Awaited<ReturnType<typeof forum.reader.claims>>; attestations: Awaited<ReturnType<typeof forum.reader.attestations>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const failed = useRef(false);
   useEffect(() => {
     let live = true;
+    // a retry after a failed read is loading again, not "unclaimed" (the empty lists the failure left); a reload after a good read
+    // keeps what it had until the new one lands
+    if (failed.current) {
+      failed.current = false;
+      setDocs(null);
+    }
     setError(null);
     Promise.all([forum.reader.claims(p.govHash), forum.reader.attestations(p.govHash)]).then(
       ([claims, attestations]) => live && setDocs({ claims, attestations }),
-      (e: unknown) => live && (setError(errText(e)), setDocs({ claims: [], attestations: [] })),
+      (e: unknown) => {
+        if (!live) return;
+        failed.current = true;
+        setError(errText(e));
+        setDocs({ claims: [], attestations: [] });
+      },
     );
     return () => {
       live = false;
@@ -188,7 +200,7 @@ export function RejectedClaims({ own }: { own: Ownership }) {
 }
 
 /** Claim flow for a signed-in identity that does not own the proposal yet. */
-export function ClaimPanel({ p, own, collateral }: { p: Proposal; own: Ownership; collateral: CollateralVerdict | null }) {
+export function ClaimPanel({ p, own, collateral, describe = false }: { p: Proposal; own: Ownership; collateral: CollateralVerdict | null; describe?: boolean }) {
   const { registry, source } = useApp();
   const { forum, session, write, balance } = useForum();
   const network = source.coreNetwork;
@@ -204,7 +216,7 @@ export function ClaimPanel({ p, own, collateral }: { p: Proposal; own: Ownership
   const named = own.verdict?.named ?? null;
   if (o?.method === 1) return null; // the named identity accepted: nothing can outrank it
   const poor = isShort(balance, COSTS.claim);
-  if (session && named && !named.accepted && named.identityId === session.identityId) return <AcceptNaming p={p} own={own} poor={poor} />;
+  if (session && named && !named.accepted && named.identityId === session.identityId) return <AcceptNaming p={p} own={own} poor={poor} focus={describe} />;
   if (o && session && o.identityId === session.identityId) return null;
 
   const address = method === 2 ? p.paymentAddress : inputAddr || inputAddrs[0] || '';
@@ -229,7 +241,8 @@ export function ClaimPanel({ p, own, collateral }: { p: Proposal; own: Ownership
   };
 
   return (
-    <details className="claim-panel" data-testid="claim-panel">
+    // arriving to write the description: the claim is the step before it, so it starts open
+    <details className="claim-panel" data-testid="claim-panel" open={describe || undefined}>
       <summary>{o ? 'Claim this proposal (a stronger claim outranks the current one)' : 'Are you the proposal owner? Claim ownership to write the description'}</summary>
       <div className="claim-body">
         <p className="small">
@@ -320,10 +333,19 @@ export function ClaimPanel({ p, own, collateral }: { p: Proposal; own: Ownership
 }
 
 /** The identity the proposal URL names accepts ownership with a method-1 claim (no signature: its proven `$ownerId` is the consent). */
-function AcceptNaming({ p, own, poor }: { p: Proposal; own: Ownership; poor: boolean }) {
+function AcceptNaming({ p, own, poor, focus = false }: { p: Proposal; own: Ownership; poor: boolean; focus?: boolean }) {
   const { forum, write, balance } = useForum();
   const { busy, error, needsTopUp, run } = useAction();
   const [done, setDone] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  // arriving to write the description: accepting is the one step before the editor (the section itself when the button cannot be used)
+  useEffect(() => {
+    if (!focus) return;
+    const target = poor ? sectionRef.current : buttonRef.current;
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, [focus, poor]);
   const accept = () =>
     run(async () => {
       await write(forum.ops.acceptNamedOwnership(p.govHash));
@@ -332,7 +354,7 @@ function AcceptNaming({ p, own, poor }: { p: Proposal; own: Ownership; poor: boo
       setTimeout(own.reload, 4000);
     });
   return (
-    <section className="claim-panel" data-testid="accept-naming">
+    <section ref={sectionRef} tabIndex={-1} className="claim-panel" data-testid="accept-naming">
       <p>
         <b>The proposal URL names your identity.</b> Accept ownership to be shown as the verified owner: your comments get the owner label and you can publish the
         description shown here. Until you accept, govhub shows you only as named by the proposal's creator.
@@ -343,7 +365,7 @@ function AcceptNaming({ p, own, poor }: { p: Proposal; own: Ownership; poor: boo
       </p>
       {poor && <LowBalance what="the claim" balance={balance} needed={COSTS.claim} />}
       <p className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={busy || poor || done} onClick={accept} data-testid="accept-naming-button">
+        <button type="button" ref={buttonRef} className="btn btn-primary" disabled={busy || poor || done} onClick={accept} data-testid="accept-naming-button">
           {busy ? 'Accepting…' : done ? 'Accepted. Checking it…' : 'Accept ownership'}
         </button>
       </p>
@@ -353,9 +375,14 @@ function AcceptNaming({ p, own, poor }: { p: Proposal; own: Ownership; poor: boo
 }
 
 /** The verified owner's post: title + markdown body. The editor is shown to the owner. */
+type PostState = { post: ProposalPost | null; body: string | null; error?: string };
+
 export function useOwnerPost(govHash: string, ownerId: string | null) {
   const { forum } = useForum();
-  const [state, setState] = useState<{ post: ProposalPost | null; body: string | null; error?: string } | null>(null);
+  const key = `${govHash}:${ownerId ?? ''}`;
+  // tagged with what it was read for: after an ownership change the previous owner's post is still held until the new read lands
+  const [tagged, setTagged] = useState<{ key: string; s: PostState } | null>(null);
+  const setState = useCallback((s: PostState | null) => setTagged(s ? { key, s } : null), [key]);
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
     if (!ownerId) return setState(null);
@@ -375,8 +402,8 @@ export function useOwnerPost(govHash: string, ownerId: string | null) {
     return () => {
       live = false;
     };
-  }, [forum, govHash, ownerId, nonce]);
-  return { state, reload: () => setNonce((n) => n + 1), set: setState };
+  }, [forum, govHash, ownerId, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { state: tagged?.s ?? null, current: tagged?.key === key, reload: () => setNonce((n) => n + 1), set: setState };
 }
 
 /**
@@ -385,13 +412,23 @@ export function useOwnerPost(govHash: string, ownerId: string | null) {
  */
 export const ownerVerified = (level: TrustLevel): boolean => level === 'verified' || level === 'partial' || level === 'demo';
 
-export function OwnerPost({ govHash, ownerId, post, trustLevel = 'verified' }: { govHash: string; ownerId: string; post: ReturnType<typeof useOwnerPost>; trustLevel?: TrustLevel }) {
+export function OwnerPost(props: { govHash: string; ownerId: string; post: ReturnType<typeof useOwnerPost>; trustLevel?: TrustLevel; autoEdit?: boolean; onAutoEdit?(): void }) {
+  const { govHash, ownerId, post, trustLevel = 'verified', autoEdit = false, onAutoEdit } = props;
   const { session, moderation } = useForum();
   const [editing, setEditing] = useState(false);
   const [reveal, setReveal] = useState(false);
   const s = post.state;
   const isOwner = session?.identityId === ownerId;
-  if (!s || !moderation.ready) return null;
+  // arriving to write the description (the "proposal is live" card): open the editor once this owner's own post has been read (never
+  // a previous owner's, which would prefill the editor with someone else's description)
+  const ready = !!s && post.current && moderation.ready;
+  useEffect(() => {
+    if (!autoEdit || !isOwner || !ready) return;
+    setEditing(true);
+    onAutoEdit?.();
+  }, [autoEdit, isOwner, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // nothing until the read is this owner's: a previous owner's post must neither show under this owner nor seed the editor
+  if (!s || !post.current || !moderation.ready) return null;
   // Block lists apply here like anywhere else: an owner on a list, or this post's document, stays behind a click.
   const reasons = s.post && !isOwner ? moderation.index.reasons({ id: s.post.id, ownerId }) : [];
   if (reasons.length && !reveal) {
@@ -448,6 +485,7 @@ export function OwnerPost({ govHash, ownerId, post, trustLevel = 'verified' }: {
       )}
       {isOwner && editing && (
         <PostEditor
+          key={ownerId}
           govHash={govHash}
           existing={s.post}
           initialBody={s.body ?? ''}
@@ -467,6 +505,13 @@ function PostEditor({ govHash, existing, initialBody, onDone }: { govHash: strin
   const [body, setBody] = useState(initialBody);
   const [packed, setPacked] = useState<{ chunks: Uint8Array[] } | { error: string; bytes?: number } | null>(null);
   const { busy, error, needsTopUp, run } = useAction();
+  const formRef = useRef<HTMLFormElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  // however it was opened, the editor is where the reader goes next
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: 'start' });
+    titleRef.current?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
@@ -495,11 +540,11 @@ function PostEditor({ govHash, existing, initialBody, onDone }: { govHash: strin
     });
   };
   return (
-    <form className="form post-editor" onSubmit={save}>
+    <form ref={formRef} className="form post-editor" onSubmit={save} data-testid="post-editor">
       <h2 id="post-title">{existing ? 'Edit the description' : 'Describe your proposal'}</h2>
       <label>
         Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
+        <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required data-testid="post-title" />
       </label>
       <label>
         Description (markdown)

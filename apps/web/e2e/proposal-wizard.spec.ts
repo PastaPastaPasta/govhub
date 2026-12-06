@@ -144,7 +144,11 @@ test.describe('create a proposal (fixtures)', () => {
     await expect(page.getByTestId('p-stage-published')).toHaveAttribute('data-status', 'done');
     await expect(page.getByTestId('p-govhash')).toHaveText(govHash);
     await expect(page.getByTestId('p-view')).toHaveAttribute('href', new RegExp(`/p/h/${govHash}$`));
-    await expect(page.getByTestId('p-claim')).toBeVisible();
+    // the owner's next step: the description editor, not the comments
+    await expect(page.getByTestId('p-claim')).toHaveText('Write the description');
+    await expect(page.getByTestId('p-claim')).toHaveAttribute('href', new RegExp(`/p/h/${govHash}#describe$`));
+    await expect(page.getByTestId('p-claim')).toHaveClass(/btn-primary/);
+    await expect(page.getByTestId('p-view')).not.toHaveClass(/btn-primary/);
 
     // the updated backup carries the collateral; restoring it in a fresh browser resumes the same proposal
     await page.getByTestId('p-submit-details').locator('summary').click();
