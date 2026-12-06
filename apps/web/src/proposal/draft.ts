@@ -147,14 +147,18 @@ export function draftOwner(d: ProposalDraft): string | undefined {
 }
 
 /**
- * A draft is private to its owner; signed out, none is. One from before owners that names nobody goes to the first sign-in that opens
- * it, and one its owner handed off goes to the next sign-in (before the hand-off expires).
+ * A draft is private to its owner: only they see it listed and can discard it; signed out, nobody does. One from before owners that
+ * names nobody goes to the first sign-in that opens it.
  */
-export function draftVisibleTo(d: ProposalDraft, identityId: string | null | undefined, now = Date.now()): boolean {
+export function draftVisibleTo(d: ProposalDraft, identityId: string | null | undefined): boolean {
   if (!identityId) return false;
   const owner = draftOwner(d);
-  return owner === undefined || owner === identityId || handoffOpen(d, now);
+  return owner === undefined || owner === identityId;
 }
+
+/** Whether `identityId` may open the draft: its own, or one its owner handed off (opened by its link, before the hand-off expires). */
+export const draftOpenableBy = (d: ProposalDraft, identityId: string | null | undefined, now = Date.now()): boolean =>
+  draftVisibleTo(d, identityId) || (!!identityId && handoffOpen(d, now));
 
 /** How long a hand-off waits for the next sign-in. */
 export const HANDOFF_MS = 30 * 60_000;

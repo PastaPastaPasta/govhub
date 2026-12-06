@@ -9,7 +9,7 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canDiscard, draftOwner, closeHandoff, handOff, takeHandoff, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, canDiscard, draftOwner, closeHandoff, handOff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
 import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
@@ -35,20 +35,24 @@ export function NewProposalPage() {
   // drafts are private to the sign-in that started them: signed out, none is listed or opened
   const drafts = useMemo(() => store.list(network).filter((d) => draftVisibleTo(d, me)), [store, network, nonce, me]); // eslint-disable-line react-hooks/exhaustive-deps
   const found = id ? (drafts.find((d) => d.id === id) ?? store.load(id)) : null;
-  const draft = found && draftVisibleTo(found, me) ? found : null;
+  const draft = found && draftOpenableBy(found, me) ? found : null;
   // a draft its owner handed over ("continue with a different sign-in") becomes this sign-in's own as soon as it is opened; the owner
   // opening it again closes the hand-off
+  const [claimError, setClaimError] = useState<string | null>(null);
   useEffect(() => {
     if (!me || !draft) return;
     const cur = store.load(draft.id) ?? draft;
     const next = takeHandoff(cur, me) ?? closeHandoff(cur, me);
-    if (!next) return;
-    try {
-      store.save(next);
-    } catch {
-      return; // the wizard's first save claims it, or says why it cannot
+    if (next) {
+      try {
+        store.save(next);
+      } catch (e) {
+        setClaimError(`This browser could not save the proposal (${(e as Error).message}). Free some storage and reload the page.`);
+        return;
+      }
     }
-    setNonce((n) => n + 1);
+    // saved, or storage moved on since this render (the hand-off expired or was taken): show what storage has now
+    if (next || takeHandoff(draft, me)) setNonce((n) => n + 1);
   }, [me, draft, store]);
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
@@ -88,7 +92,7 @@ export function NewProposalPage() {
         demo={services.demo}
         onOpen={(d) => setParams({ d: d.id })}
         onNew={() => adopt({ ...newDraft(network, Date.now(), me), ...(services.demo ? { demo: true } : {}) })}
-        onRestored={(d) => adopt(mergeDraft(store.load(d.id), { ...d, owner: me }))}
+        onRestored={({ handoff: _h, ...d }) => adopt(mergeDraft(store.load(d.id), { ...d, owner: me }))}
         onDiscard={(d) => {
           try {
             return store.discard(d.id, me);
@@ -99,8 +103,9 @@ export function NewProposalPage() {
       />
     );
   }
-  const shown = takeHandoff(draft, me) ?? closeHandoff(draft, me) ?? draft;
-  return <Wizard key={`${draft.id}:${me}`} initial={shown} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
+  // handed over to this sign-in: the wizard opens once storage says it is this sign-in's own
+  if (takeHandoff(draft, me)) return claimError ? <p className="error" role="alert">{claimError}</p> : <p className="muted">Opening the proposal…</p>;
+  return <Wizard key={`${draft.id}:${me}`} initial={closeHandoff(draft, me) ?? draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }
 
 /** Signed out: proposals in progress are private, so none is shown; starting or continuing one needs a sign-in. */
