@@ -38,7 +38,7 @@ export function NewProposalPage() {
   const draft = found && draftOpenableBy(found, me) ? found : null;
   // a draft its owner handed over ("continue with a different sign-in") becomes this sign-in's own as soon as it is opened; the owner
   // opening it again closes the hand-off
-  const [claimError, setClaimError] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState<{ id: string; text: string } | null>(null);
   useEffect(() => {
     if (!me || !draft) return;
     const cur = store.load(draft.id) ?? draft;
@@ -47,12 +47,12 @@ export function NewProposalPage() {
       try {
         store.save(next);
       } catch (e) {
-        setClaimError(`This browser could not save the proposal (${(e as Error).message}). Free some storage and reload the page.`);
+        setClaimError({ id: cur.id, text: `This browser could not save the proposal (${(e as Error).message}). Free some storage and reload the page.` });
         return;
       }
     }
-    // saved, or storage moved on since this render (the hand-off expired or was taken): show what storage has now
-    if (next || takeHandoff(draft, me)) setNonce((n) => n + 1);
+    // saved, or not this sign-in's to show as its own (the hand-off expired or was taken since this render): show what storage has now
+    if (next || !draftVisibleTo(draft, me)) setNonce((n) => n + 1);
   }, [me, draft, store]);
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
@@ -104,7 +104,7 @@ export function NewProposalPage() {
     );
   }
   // handed over to this sign-in: the wizard opens once storage says it is this sign-in's own
-  if (takeHandoff(draft, me)) return claimError ? <p className="error" role="alert">{claimError}</p> : <p className="muted">Opening the proposal…</p>;
+  if (!draftVisibleTo(draft, me)) return claimError?.id === draft.id ? <p className="error" role="alert">{claimError.text}</p> : <p className="muted">Opening the proposal…</p>;
   return <Wizard key={`${draft.id}:${me}`} initial={closeHandoff(draft, me) ?? draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }
 
@@ -386,7 +386,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
   const handOffNow = () => {
     try {
       commit((d) => handOff(d, owner));
-    } catch {
+    } catch (e) {
+      setSaveError((cur) => cur ?? `This proposal cannot move to another sign-in: ${(e as Error).message}.`);
       return;
     }
     auth.signOut();

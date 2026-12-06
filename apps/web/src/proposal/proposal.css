@@ -514,8 +514,11 @@
   padding-block-start: var(--s-2);
   border-block-start: 1px solid var(--line);
 }
-.pw-choice-note {
+.pw-choices .pw-choice-note {
   cursor: default;
+}
+.pw-choices .pw-choice-note:hover {
+  border-color: var(--line);
 }
 .pw-choice-note .form-actions {
   margin: var(--s-2) 0 0;

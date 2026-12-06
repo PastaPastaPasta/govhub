@@ -74,12 +74,11 @@ test.describe('paying without being locked out by a sign-in switch', () => {
     await toPayStep(page, 'handoff-owner-returns');
     const url = page.url();
     await page.getByTestId('p-pay-handoff').click();
-    // the sign-in sheet opens; the same person signs back in and starts paying here
+    // the sign-in sheet opens; the same person signs back in and opens it again, without paying yet
     await page.getByRole('button', { name: /^Alice$/ }).click();
     await expect(page.getByTestId('p-pay')).toBeVisible();
-    await page.getByTestId('p-backup-download').click();
-    await page.getByTestId('p-pay-browser').click();
-    await page.getByTestId('p-pay-start').click();
+    const id = new URL(url).searchParams.get('d');
+    await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(`govhub.proposalDraft.${k}`) ?? '{}').handoff ?? null, id)).toBeNull();
     await signOut(page);
     await signInAs(page, /Moderator/);
     await page.goto(url);
