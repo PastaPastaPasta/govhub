@@ -273,3 +273,10 @@ export function demoServices(network: CoreNetwork, o: { blockMs?: number; pollMs
   };
 }
 
+/** Demo data only: `?walletsim=1` treats the demo sign-in as a Dash wallet (App Connect) sign-in in the proposal wizard (kept for the tab). */
+export function demoWalletSim(search: string = globalThis.location?.search ?? '', session: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.sessionStorage): boolean {
+  const p = new URLSearchParams(search).get('walletsim');
+  if (p === '1' || p === '0') session?.setItem('govhub.walletsim', p);
+  return session?.getItem('govhub.walletsim') === '1';
+}
+

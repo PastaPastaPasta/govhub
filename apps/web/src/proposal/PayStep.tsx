@@ -14,11 +14,15 @@ import { errText } from '../lib/format.ts';
 import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { CopyButton } from '../ui/vote/common.tsx';
-import { backupFile, backupMilestone, canUnlock, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
+import { backupFile, backupMilestone, canHandOff, canUnlock, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
 import { demoDepositKey, demoDepositSource, type CollateralCheck, type WizardServices } from './services.ts';
 
 export interface PayProps {
   draft: ProposalDraft;
+  /** Signed in with a Dash wallet (App Connect): its key is temporary, so a one-time deposit address derived from it could be lost. */
+  walletSession?: boolean;
+  /** Continue with a different sign-in (the draft moves with the user). */
+  onHandOff?(): void;
   /** Saves synchronously and throws when it could not (nothing is paid then). */
   commit(f: (d: ProposalDraft) => ProposalDraft): ProposalDraft;
   services: WizardServices;
@@ -80,10 +84,11 @@ export function BackupBox({ draft, commit, compact = false }: Pick<PayProps, 'dr
   );
 }
 
-export function PayStep({ draft, commit, services }: PayProps) {
+export function PayStep({ draft, commit, services, walletSession = false, onHandOff }: PayProps) {
   const { gov, source } = useApp();
   const ready = !!draft.backup;
-  const method = draft.payment?.method;
+  // a wallet sign-in cannot pay through a deposit address (see walletSession); only a started one would show, and none can start
+  const method = walletSession && draft.payment?.method === 'browser' && !draft.payment.funding ? undefined : draft.payment?.method;
   const problem = payNowProblem(draft.lock!, gov.height.data?.value ?? null, source.now(), GOV_CHAIN_PARAMS[services.network].maturityWindow);
   // only before a way to pay is under way: once a deposit address is shown, or Dash Core's `gobject prepare` may have run, money may
   // already have moved, and the txid must stay enterable
@@ -117,14 +122,37 @@ export function PayStep({ draft, commit, services }: PayProps) {
         {ready && blocked && <RelayDown reason={blocked} recheck={recheck} checking={gate.checking} override={() => setOverride(true)} />}
         {ready && !blocked && !method && (
           <div className="pw-choices">
-            <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>
-              <b>From any Dash wallet</b>
-              <span className="small muted">Scan a QR code with DashPay, Dash Core or any wallet. This page builds the fee transaction and sends what is left back to you.</span>
-            </button>
+            {walletSession ? (
+              <div className="choice pw-choice-note" data-testid="p-pay-wallet-session">
+                <b>From any Dash wallet</b>
+                <span className="small">
+                  Paying by QR code needs a sign-in with a recovery phrase or key: the one-time payment address comes from it, so the money can always be recovered,
+                  and your Dash wallet sign-in only holds a temporary key. Continue with a recovery phrase (or create one); this proposal moves with you.
+                </span>
+                <span className="form-actions">
+                  <button type="button" className="btn btn-s" onClick={onHandOff} data-testid="p-pay-handoff">
+                    Continue with a recovery phrase
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>
+                <b>From any Dash wallet</b>
+                <span className="small muted">Scan a QR code with DashPay, Dash Core or any wallet. This page builds the fee transaction and sends what is left back to you.</span>
+              </button>
+            )}
             <button type="button" className="choice" data-testid="p-pay-core" onClick={() => commit((d) => ({ ...d, payment: { method: 'core' } }))}>
               <b>With Dash Core</b>
               <span className="small muted">Run one command in Dash Core's console with a funded wallet, then paste the transaction id here.</span>
             </button>
+          </div>
+        )}
+        {ready && !blocked && !method && !walletSession && onHandOff && canHandOff(draft) && (
+          <div className="pw-handoff">
+            <button type="button" className="btn btn-s btn-quiet" onClick={onHandOff} data-testid="p-pay-handoff">
+              Continue with a different sign-in
+            </button>
+            <p className="small muted">This proposal moves with you to the next sign-in here.</p>
           </div>
         )}
         {ready && !blocked && method === 'browser' && <BrowserPay draft={draft} commit={commit} services={services} />}

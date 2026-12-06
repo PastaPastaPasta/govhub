@@ -81,6 +81,8 @@ export interface ProposalDraft {
   identityId?: string;
   /** The signed-in identity that started it: only that sign-in sees or changes it in this browser. */
   owner?: string;
+  /** Its owner asked to continue with another sign-in: the next identity that signs in here before `until` takes it over. */
+  handoff?: { from: string; until: number };
   /** Made with demo data (`?fixtures=1`): its payment is simulated, so it never shows among the live network's proposals. */
   demo?: boolean;
   editStep: 0 | 1 | 2;
@@ -144,11 +146,39 @@ export function draftOwner(d: ProposalDraft): string | undefined {
   return d.owner ?? d.identityId ?? (src?.kind === 'session' ? src.identityId : undefined);
 }
 
-/** A draft is private to its owner; signed out, none is. One from before owners that names nobody goes to the first sign-in that opens it. */
-export function draftVisibleTo(d: ProposalDraft, identityId: string | null | undefined): boolean {
+/**
+ * A draft is private to its owner; signed out, none is. One from before owners that names nobody goes to the first sign-in that opens
+ * it, and one its owner handed off goes to the next sign-in (before the hand-off expires).
+ */
+export function draftVisibleTo(d: ProposalDraft, identityId: string | null | undefined, now = Date.now()): boolean {
   if (!identityId) return false;
   const owner = draftOwner(d);
-  return owner === undefined || owner === identityId;
+  return owner === undefined || owner === identityId || handoffOpen(d, now);
+}
+
+/** How long a hand-off waits for the next sign-in. */
+export const HANDOFF_MS = 30 * 60_000;
+
+const handoffOpen = (d: ProposalDraft, now: number): boolean => !!d.handoff && d.handoff.from === draftOwner(d) && now < d.handoff.until;
+
+/**
+ * Whether the owner may hand the draft to another sign-in: not once a browser payment has started, whose deposit address comes from
+ * this sign-in's keys (another sign-in could not finish or recover it), nor once a fee transaction exists.
+ */
+export const canHandOff = (d: ProposalDraft): boolean => !d.payment?.funding && !collateralTxid(d);
+
+/** The owner continues with another sign-in: the next identity to sign in here (within HANDOFF_MS) becomes the owner. */
+export function handOff(d: ProposalDraft, from: string, now = Date.now()): ProposalDraft {
+  if (draftOwner(d) !== from) throw new Error('only its owner can hand a proposal over');
+  if (!canHandOff(d)) throw new Error('a payment from this sign-in has started: it has to be finished with this sign-in');
+  return { ...d, handoff: { from, until: now + HANDOFF_MS } };
+}
+
+/** The draft as `identityId` takes it over through an open hand-off (null when there is none for it). */
+export function takeHandoff(d: ProposalDraft, identityId: string, now = Date.now()): ProposalDraft | null {
+  if (!handoffOpen(d, now) || draftOwner(d) === identityId) return null;
+  const { handoff: _h, ...rest } = d;
+  return { ...rest, owner: identityId };
 }
 
 /**

@@ -9,9 +9,9 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canDiscard, draftOwner, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, canDiscard, draftOwner, handOff, takeHandoff, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep } from '../proposal/PayStep.tsx';
-import { demoServices, liveServices, type WizardServices } from '../proposal/services.ts';
+import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
 import { openSignIn } from '../ui/SignIn.tsx';
 import '../voting/voting.css';
@@ -25,6 +25,8 @@ export function NewProposalPage() {
   const network = source.coreNetwork;
   const services = useMemo<WizardServices>(() => (mode === 'fixtures' ? demoServices(network) : liveServices(source)), [mode, network, source]);
   const store = useMemo(() => draftStore(localStorage), []);
+  // demo only: a `?walletsim=` on the way in is kept for the tab before opening a draft replaces the query
+  useState(() => mode === 'fixtures' && demoWalletSim());
   const [params, setParams] = useSearchParams();
   const id = params.get('d');
   const me = useForum().session?.identityId ?? null;
@@ -34,6 +36,14 @@ export function NewProposalPage() {
   const drafts = useMemo(() => store.list(network).filter((d) => draftVisibleTo(d, me)), [store, network, nonce, me]); // eslint-disable-line react-hooks/exhaustive-deps
   const found = id ? (drafts.find((d) => d.id === id) ?? store.load(id)) : null;
   const draft = found && draftVisibleTo(found, me) ? found : null;
+  // a draft its owner handed over ("continue with a different sign-in") becomes this sign-in's own as soon as it is opened
+  useEffect(() => {
+    if (!me || !draft) return;
+    const taken = takeHandoff(draft, me);
+    if (!taken) return;
+    store.save(taken);
+    setNonce((n) => n + 1);
+  }, [me, draft, store]);
   /** Saves a new or restored draft and opens it. */
   const adopt = (d: ProposalDraft) => {
     store.save(d);
@@ -47,6 +57,10 @@ export function NewProposalPage() {
       <section className="page-narrow" data-testid="p-not-yours">
         <h1>Create a proposal</h1>
         <p className="notice-box">This proposal in progress belongs to another sign-in. Sign in with the identity that started it to continue it.</p>
+        <p className="small" data-testid="p-not-yours-help">
+          Started it with another sign-in of yours, such as your Dash wallet? Sign in that way again and open it. On its Pay the fee step you can pay with Dash
+          Core right there, or continue with a recovery phrase (or a different sign-in), which moves the proposal to the sign-in you use next.
+        </p>
         <p className="small">
           <Link to="/create">← Your proposals in progress</Link>
         </p>
@@ -79,6 +93,7 @@ export function NewProposalPage() {
       />
     );
   }
+  if (takeHandoff(draft, me)) return null; // taken over by the effect above, then shown as this sign-in's own
   return <Wizard key={`${draft.id}:${me}`} initial={draft} owner={me} services={services} onChange={() => setNonce((n) => n + 1)} />;
 }
 
@@ -352,7 +367,18 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
   const stage = draftStage(draft);
   // the payment's deposit keys derive from the signed-in phrase or key; a wallet sign-in's key is temporary, so it could not get the
   // money back later
-  const walletSession = useAuth().session?.source === 'wallet' && !services.demo;
+  const auth = useAuth();
+  const walletSession = services.demo ? !!session && demoWalletSim() : auth.session?.source === 'wallet';
+  /** Continue with a different sign-in: the next identity to sign in here takes this draft over; nothing of this one is kept. */
+  const handOffNow = () => {
+    try {
+      commit((d) => handOff(d, owner));
+    } catch {
+      return;
+    }
+    auth.signOut();
+    openSignIn();
+  };
   const step = stage === 'edit' ? draft.editStep : stage === 'pay' ? 3 : 4;
   // each step starts at the top of the page
   useEffect(() => {
@@ -391,14 +417,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       {stage === 'edit' && draft.editStep === 0 && <DetailsStep {...edit} />}
       {stage === 'edit' && draft.editStep === 1 && <PaymentsStep {...edit} />}
       {stage === 'edit' && draft.editStep === 2 && <ReviewStep {...edit} />}
-      {stage !== 'edit' && walletSession && (
-        <p className="notice-box" data-testid="pw-wallet-session">
-          Paying for and submitting a proposal needs a sign-in with a recovery phrase or key: the payment address comes from that sign-in, so the money
-          can always be recovered. Your wallet sign-in holds a temporary key. Sign out and sign in with your recovery phrase to continue.
-        </p>
-      )}
-      {stage === 'pay' && !walletSession && <PayStep draft={draft} commit={commit} services={services} />}
-      {(stage === 'submit' || stage === 'done') && !walletSession && <SubmitStep draft={draft} commit={commit} services={services} />}
+      {stage === 'pay' && <PayStep draft={draft} commit={commit} services={services} walletSession={walletSession} onHandOff={handOffNow} />}
+      {(stage === 'submit' || stage === 'done') && <SubmitStep draft={draft} commit={commit} services={services} />}
       {stage !== 'edit' && draft.lock && (
         <p className="muted small pw-foot">
           {draft.lock.name}: {paymentTotalText(BigInt(draft.lock.paymentDuffs), draft.lock, feeUnit(draft.network))}, hash {shortHash(draft.lock.govHash, 8)}
