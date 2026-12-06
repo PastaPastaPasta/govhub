@@ -411,7 +411,7 @@ function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | nul
   const ref = useRef<HTMLDivElement>(null);
   const named = own.verdict?.named ?? null;
   const accepting = !!session && !!named && !named.accepted && named.identityId === session.identityId;
-  const key = own.loading ? 'loading' : !session ? 'signin' : accepting ? 'accept' : ownerId ? 'other' : 'claim';
+  const key = own.loading ? 'loading' : own.error ? 'error' : !session ? 'signin' : accepting ? 'accept' : ownerId ? 'other' : 'claim';
   useEffect(() => {
     if (key === 'loading' || key === 'accept') return;
     ref.current?.scrollIntoView({ block: 'center' });
@@ -420,6 +420,18 @@ function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | nul
   return (
     <div ref={ref} tabIndex={-1} className="notice-box describe-guide" data-testid="describe-guide" data-step={key}>
       {key === 'loading' && <p className="muted">Checking who owns this proposal…</p>}
+      {key === 'error' && (
+        <>
+          <p>
+            <b>Could not check who owns this proposal</b> ({own.error}), so the way to its description is not known yet.
+          </p>
+          <p className="form-actions">
+            <button type="button" className="btn" onClick={own.reload} data-testid="describe-retry">
+              Try again
+            </button>
+          </p>
+        </>
+      )}
       {key === 'signin' && (
         <>
           <p>

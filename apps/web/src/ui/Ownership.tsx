@@ -415,7 +415,8 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
     setEditing(true);
     onAutoEdit?.();
   }, [autoEdit, isOwner, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!s || !moderation.ready) return null;
+  // nothing until the read is this owner's: a previous owner's post must neither show under this owner nor seed the editor
+  if (!s || !post.current || !moderation.ready) return null;
   // Block lists apply here like anywhere else: an owner on a list, or this post's document, stays behind a click.
   const reasons = s.post && !isOwner ? moderation.index.reasons({ id: s.post.id, ownerId }) : [];
   if (reasons.length && !reveal) {
@@ -472,6 +473,7 @@ export function OwnerPost(props: { govHash: string; ownerId: string; post: Retur
       )}
       {isOwner && editing && (
         <PostEditor
+          key={ownerId}
           govHash={govHash}
           existing={s.post}
           initialBody={s.body ?? ''}
