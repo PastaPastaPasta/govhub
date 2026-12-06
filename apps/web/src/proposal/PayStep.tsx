@@ -2,13 +2,14 @@
 // one of two ways to pay: from any wallet through a one-time deposit address this browser watches (path b), or with Dash Core's own
 // `gobject prepare` (path a), whose txid the browser then checks over DAPI.
 import {
-  addressOf, appKeyChangeKey, appKeyTag, coinType, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, proposalDepositKey, proposalDepositPath, publicKeyOf, wipe, type CollateralFundingView, type DepositKey, type DepositKeySource,
+  addressOf, appKeyTag, coinType, PAY_CONTRACTS, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, proposalDepositKey, proposalDepositPath, publicKeyOf, wipe, type CollateralFundingView, type DepositKey, type DepositKeySource,
 } from '@govhub/auth';
 import { duffsToDash, GOV_CHAIN_PARAMS, GOVERNANCE_PROPOSAL_FEE_DUFFS, gobjectPrepareCommand, isCollateralChangeAddress } from '@govhub/verify';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { useAuth } from '../auth/context.tsx';
+import { demoWalletSessionOf } from '../auth/demoWalletSession.ts';
 import { Qr } from '../auth/Qr.tsx';
 import { errText } from '../lib/format.ts';
 import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
@@ -85,7 +86,8 @@ export function PayStep({ draft, commit, services }: PayProps) {
   const ready = !!draft.backup;
   // a Dash wallet sign-in pays by QR code with the app key its wallet granted (appkey.ts); one whose wallet sent none pays with Dash Core
   const session = useAuth().session;
-  const noAppKey = session?.source === 'wallet' && !session.appKey;
+  const demoWallet = demoWalletSessionOf(useForum().session);
+  const noAppKey = services.demo ? !!demoWallet && !demoWallet.appKey : session?.source === 'wallet' && !session.appKey;
   const method = noAppKey && draft.payment?.method === 'browser' && !draft.payment.funding ? undefined : draft.payment?.method;
   const problem = payNowProblem(draft.lock!, gov.height.data?.value ?? null, source.now(), GOV_CHAIN_PARAMS[services.network].maturityWindow);
   // only before a way to pay is under way: once a deposit address is shown, or Dash Core's `gobject prepare` may have run, money may
@@ -124,8 +126,9 @@ export function PayStep({ draft, commit, services }: PayProps) {
               <div className="choice pw-choice-note" data-testid="p-pay-wallet-nokey">
                 <b>From any Dash wallet</b>
                 <span className="small muted">
-                  Not available with this sign-in: your Dash wallet did not share govhub's payment key, which the one-time payment address comes from (so the money can
-                  always be recovered). Pay with Dash Core, or sign in again with an updated Dash wallet or your recovery phrase.
+                  {PAY_CONTRACTS[services.network] || services.demo
+                    ? "Not available with this sign-in: your Dash wallet did not share govhub's payment key, which the one-time payment address comes from (so the money can always be recovered). Pay with Dash Core, or sign in again with an up-to-date Dash wallet or your recovery phrase."
+                    : 'Not available yet with a Dash wallet sign-in: the one-time payment address has to come from a key govhub can derive again, so the money can always be recovered. Pay with Dash Core, or sign in with your recovery phrase.'}
                 </span>
               </div>
             ) : (
@@ -295,22 +298,16 @@ function useDepositSigner(services: WizardServices) {
   const s = auth.session;
   return useMemo(() => {
     // a Dash wallet sign-in: from the app key, which the same wallet grants again on every connect and its phrase derives
-    const app = s && !s.ended ? s.appKey : undefined;
-    if (s && app) {
-      if (s.network !== network) return { error: 'network' as const };
+    const demoApp = services.demo ? demoWalletSessionOf(forumSession)?.appKey : undefined;
+    const app = demoApp ?? (s && !s.ended ? s.appKey : undefined);
+    const identityId = demoApp ? forumSession?.identityId : s?.identityId;
+    if (app && identityId) {
+      if (!demoApp && (s!.network !== network || source.registry.platformNetwork !== network)) return { error: 'network' as const };
       const tag = appKeyTag(app.publicKey);
       const key = (src: DepositKeySource): DepositKey => proposalDepositKey(src, { appKey: app }, network);
-      const fresh = (index: number): DepositKeySource => ({ kind: 'appkey', index, identityId: s.identityId, contractId: app.contractId, tag });
-      const k = appKeyChangeKey(app.privateKey, s.identityId, app.contractId);
-      const refund = addressOf(k.publicKey, network);
-      wipe(k.privateKey);
-      return {
-        key,
-        fresh,
-        refund,
-        refundLabel:
-          'an address that comes from your Dash wallet connection: connect the same wallet (or sign in with its recovery phrase) and use Settings > Recover funds to move it. Enter an address from your wallet to get it there directly',
-      };
+      const fresh = (index: number): DepositKeySource => ({ kind: 'appkey', index, identityId, contractId: app.contractId, tag });
+      // no default: the change goes straight to the wallet, never to an address the (shareable) app key derives
+      return { key, fresh, refund: '', refundLabel: '' };
     }
     if (services.demo) {
       const id = forumSession?.identityId;
@@ -336,7 +333,7 @@ function useDepositSigner(services: WizardServices) {
       refundLabel = 'the address of the key you signed in with (import that key into a wallet to spend it). That key is public on Dash Platform, so this ties the payment to your identity on chain; enter another address to avoid that';
     }
     return { key, fresh, refund, refundLabel };
-  }, [services.demo, forumSession?.identityId, s, network, source.registry.platformNetwork]);
+  }, [services.demo, forumSession, s, network, source.registry.platformNetwork]);
 }
 
 function BrowserPay({ draft, commit, services }: PayProps) {
@@ -357,7 +354,12 @@ function BrowserPay({ draft, commit, services }: PayProps) {
 
   const keyMismatch = useMemo(() => {
     if (!funding || 'error' in signer) return false;
-    const k = signer.key(funding.source);
+    let k: DepositKey;
+    try {
+      k = signer.key(funding.source);
+    } catch {
+      return true; // this sign-in cannot derive it at all (another kind of sign-in, or a Dash wallet that did not share the key)
+    }
     try {
       return addressOf(k.publicKey, network) !== funding.address;
     } finally {
@@ -424,7 +426,10 @@ function BrowserPay({ draft, commit, services }: PayProps) {
   if (funding && keyMismatch) {
     return (
       <p className="error" data-testid="p-pay-wrong-key">
-        This payment was started with another sign-in (deposit address {funding.address}). Sign in with the same {funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it.
+        This payment was started with another sign-in (deposit address {funding.address}).{' '}
+        {funding.source.kind === 'appkey'
+          ? 'Connect the same Dash wallet (an up-to-date one that shares govhub\'s payment key), or sign in with its recovery phrase, to continue it.'
+          : `Sign in with the same ${funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it.`}
       </p>
     );
   }
@@ -468,6 +473,8 @@ function BrowserPay({ draft, commit, services }: PayProps) {
           <input id="p-refund" data-testid="p-refund" value={value} spellCheck={false} autoComplete="off" onChange={(e) => setRefund(e.target.value)} />
           {refundOk ? (
             <p className="muted small">{value === signer.refund ? `Default: ${signer.refundLabel}.` : 'Your address.'} Anything above the fee comes back here in the same transaction.</p>
+          ) : !value.trim() ? (
+            <p className="muted small" data-testid="p-refund-ask">Paste a receive address from your Dash wallet (in DashPay: Receive). Anything above the fee comes back there in the same transaction.</p>
           ) : (
             <p className="error small">Enter an ordinary Dash address of this network (one starting with {network === 'mainnet' ? 'X' : 'y'}): Dash Core refuses a fee transaction that pays any other kind.</p>
           )}

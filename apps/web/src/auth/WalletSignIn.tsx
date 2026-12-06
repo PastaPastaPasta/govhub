@@ -23,6 +23,7 @@ import { useForum } from '../app/forum.tsx';
 import { FIXTURE_IDS } from '../data/fixtureForum.ts';
 import { getSdk } from '../data/platform.ts';
 import { fixtureSession } from '../session/fixture.ts';
+import { markDemoWalletSession } from './demoWalletSession.ts';
 import { formatCredits, formatDateTime, shortHash } from '../lib/format.ts';
 import { useDpnsNames } from '../ui/useDpnsNames.ts';
 import { useAuth } from './context.tsx';
@@ -158,9 +159,13 @@ export default function WalletSignIn() {
       grantsRef.current = [];
       setGrants([]);
       if (demo && forum.store) {
-        // fixture writes go to the in-memory store, never through a real key
-        wipeGrant(g);
-        forumSignIn(fixtureSession(forum.store, g.identityId, 'Dash wallet (demo)'));
+        // fixture writes go to the in-memory store, never through a real key; the app key is kept for the demo's payment
+        const verified = sessionFromGrant(g, network);
+        const appKey = verified.appKey && { ...verified.appKey, privateKey: verified.appKey.privateKey.slice() };
+        verified.end();
+        const fs = fixtureSession(forum.store, g.identityId, 'Dash wallet (demo)');
+        markDemoWalletSession(fs, appKey);
+        forumSignIn(fs);
       } else auth.signIn(sessionFromGrant(g, network));
       auth.closeSheet();
     },
@@ -255,6 +260,9 @@ export default function WalletSignIn() {
           <div className="signin-picks">
             <button type="button" className="btn" onClick={() => (sim.wallet.approve(sim.request, FIXTURE_IDS.alice), poller.current?.poke())}>
               Approve as Alice
+            </button>
+            <button type="button" className="btn" onClick={() => (sim.wallet.approveWithoutAppKey(sim.request, FIXTURE_IDS.alice), poller.current?.poke())}>
+              Approve without the payment key (Alice)
             </button>
             <button type="button" className="btn" onClick={() => (sim.wallet.answerBadly(sim.request, FIXTURE_IDS.bob), poller.current?.poke())}>
               Send a bad answer

@@ -11,6 +11,8 @@ export interface DemoWallet {
   port: AppConnectPort;
   /** Answers `request` as `identityId` with a key that verifies. */
   approve(request: ConnectRequest, identityId: string): void;
+  /** Like approve, but leaves the app key out (a wallet may, e.g. when another wallet controls the identity). */
+  approveWithoutAppKey(request: ConnectRequest, identityId: string): void;
   /** Answers `request` as `identityId` with a key bound to another contract, which the verifier refuses. */
   answerBadly(request: ConnectRequest, identityId: string): void;
 }
@@ -23,11 +25,11 @@ const keys = new Map<string, ChainKey[]>();
 
 export function demoWallet(): DemoWallet {
   const answers = new Map<string, Candidate[]>();
-  const answer = (request: ConnectRequest, identityId: string, contractId: string) => {
+  const answer = (request: ConnectRequest, identityId: string, contractId: string, withAppKey = true) => {
     const b = request.authBindings[0]!;
     const priv = secp256k1.utils.randomSecretKey();
     const list = keys.get(identityId) ?? [];
-    const enc = request.encBindings[0];
+    const enc = withAppKey ? request.encBindings[0] : undefined;
     const app = enc ? demoAppKey(identityId) : null;
     if (enc && app && !list.some((k) => k.purpose === KeyPurpose.ENCRYPTION)) {
       list.push({ id: 100, type: KeyType.ECDSA_SECP256K1, purpose: KeyPurpose.ENCRYPTION, securityLevel: SecurityLevel.MEDIUM, data: secp256k1.getPublicKey(app, true), disabled: false, bounds: { kind: 'singleContract', contractId: toBase58(enc.contractId) } });
@@ -70,6 +72,7 @@ export function demoWallet(): DemoWallet {
       },
     },
     approve: (request, identityId) => answer(request, identityId, toBase58(request.authBindings[0]!.id)),
+    approveWithoutAppKey: (request, identityId) => answer(request, identityId, toBase58(request.authBindings[0]!.id), false),
     // the all-zero id stands in for "some other contract"
     answerBadly: (request, identityId) => answer(request, identityId, '11111111111111111111111111111111'),
   };

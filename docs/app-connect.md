@@ -49,24 +49,26 @@ Once govhub's **pay contract** is registered on a network (`PAY_CONTRACTS` in `p
 The pay contract has `requiresIdentityEncryptionBoundedKey = 0`: each identity has one ENCRYPTION key for it, and Platform keeps that
 first key for good, so it never rotates (the setting cannot be changed after registration). The wallet derives that key from its phrase
 at `m/9'/coin'/5'/7'/0'/identityId'/payContract'/1'/0'` (DIP-14 256-bit indexes), registers it on the first connect, and sends the
-same key on every connect after that. govhub keeps it in the tab's memory with the session key (wiped on sign-out) and derives from it:
+same key on every connect after that. govhub keeps it in the tab's memory with the session key (wiped on sign-out) and derives from it
+the one-time fee deposit key `HMAC-SHA256(appKey, "govhub/proposal-collateral/appkey/v1" || identity || payContract || u32(index) || ctr)`,
+index 0..19 as for the other sign-ins. The change has no default: the user pastes a receive address from their wallet, so nothing is
+left at an address the app key derives.
 
-- the one-time fee deposit key `HMAC-SHA256(appKey, "govhub/proposal-collateral/appkey/v1" || identity || payContract || u32(index) || ctr)`,
-  index 0..19 as for the other sign-ins;
-- the default change address `HMAC-SHA256(appKey, "govhub/proposal-change/appkey/v1" || identity || payContract || u32(0) || ctr)`.
-
-So a wallet sign-in pays by QR code without signing out, and anything at those addresses comes back whenever the same wallet connects
+So a wallet sign-in pays by QR code without signing out, and a payment to that address comes back whenever the same wallet connects
 again, or when its recovery phrase is used (Settings > Recover funds derives the app key, rotations 0-1 and the earlier path without
-the rotation level, for each identity of the phrase). A deposit's record keeps the app key's hash160, so a different key says so
-instead of showing another address.
+the rotation level, for each identity of the phrase; each candidate has its own lane). A deposit's record keeps the app key's hash160,
+so a different key says so instead of showing another address.
 
-Recovery limits:
+Recovery limits and risks:
 
 - A wallet MAY leave the key out (the DIP lets it, for example when another wallet controls the identity). That session gets Dash Core
   only, and the QR choice says why.
-- The key belongs to the contract, not to govhub: any app a user lets their wallet grant the pay contract's key to could derive
-  these addresses. Wallets warn when an encryption binding names a contract the requesting app's owner does not own; govhub's is its own.
-- Funds always stay recoverable from the recovery phrase, which derives the same key.
+- The key belongs to the contract, not to govhub, and it never rotates: anyone a user lets their wallet grant the pay contract's key to
+  (for example a phishing page showing govhub's exact request) can derive these deposit keys and **spend** money sitting at them, such
+  as a deposit that is short, abandoned, or not yet turned into the fee transaction. Wallets warn when an encryption binding names a
+  contract the requesting app's owner does not own; this one is govhub's own, so the warning does not fire for a copied request.
+- The recovery phrase derives the key the DIP's path gives. A wallet that sent a key from another path it derives keys on would need
+  that wallet to recover.
 
 ## What the page does
 

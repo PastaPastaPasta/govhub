@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appKeyCandidates, appKeyChangeKey, appKeyDepositKey, appKeyPath, appKeyTag, bytesToHex, deriveAppKey, SeedWallet, toBase58 } from '../src/index.ts';
+import { appKeyCandidates, appKeyDepositKey, appKeyPath, appKeyTag, bytesToHex, deriveAppKey, SeedWallet, toBase58 } from '../src/index.ts';
 
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const fill = (b: number) => new Uint8Array(32).fill(b);
@@ -40,20 +40,18 @@ describe('payment keys from the app key', () => {
   const identity = toBase58(fill(0x11));
   const contract = toBase58(fill(0x22));
 
-  it('are deterministic: the same wallet connection derives the same deposit and change addresses again', () => {
+  it('are deterministic: the same wallet connection derives the same deposit addresses again', () => {
     expect(pub(appKeyDepositKey(app, identity, contract, 3))).toBe(pub(appKeyDepositKey(app.slice(), identity, contract, 3)));
-    expect(pub(appKeyChangeKey(app, identity, contract))).toBe(pub(appKeyChangeKey(app.slice(), identity, contract)));
   });
 
-  it('differ per index, identity, contract and use, and from the app key itself', () => {
+  it('differ per index, identity and contract, and from the app key itself', () => {
     const seen = new Set([
       pub(appKeyDepositKey(app, identity, contract, 0)),
       pub(appKeyDepositKey(app, identity, contract, 1)),
       pub(appKeyDepositKey(app, toBase58(fill(0x12)), contract, 0)),
       pub(appKeyDepositKey(app, identity, toBase58(fill(0x23)), 0)),
-      pub(appKeyChangeKey(app, identity, contract, 0)),
     ]);
-    expect(seen.size).toBe(5);
+    expect(seen.size).toBe(4);
     expect(appKeyTag(appKeyDepositKey(app, identity, contract, 0).publicKey)).toMatch(/^[0-9a-f]{40}$/);
   });
 

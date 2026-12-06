@@ -27,7 +27,7 @@ import { decodeAddress, duffsToDash, GOVERNANCE_PROPOSAL_FEE_DUFFS, isCollateral
 import { bytesEqual, bytesToHex, concatBytes, hash160, hexToBytes, identifierBytes, u32be, wipe } from './bytes.ts';
 import { redact, sleep, tipHeight } from './funding.ts';
 import { addressOf, coinType, isValidPrivateKey, publicKeyOf, type Network } from './keys.ts';
-import { appKeyCandidates, appKeyChangeKey, appKeyDepositKey, appKeyPath, appKeyTag, PAY_CONTRACTS, type AppKey } from './appkey.ts';
+import { appKeyCandidates, appKeyDepositKey, appKeyPath, appKeyTag, PAY_CONTRACTS, type AppKey } from './appkey.ts';
 import type { KeyFamily, KeyLane } from './recovery.ts';
 import type { SeedWallet } from './seed.ts';
 import { assertLive } from './signin.ts';
@@ -438,12 +438,12 @@ export const proposalFeeFamily: KeyFamily = ({ secret, network, identities }) =>
     // the phrase also derives every app key its wallet could have granted govhub (appkey.ts), so wallet-connection payments come back
     const pay = PAY_CONTRACTS[network];
     const ids = [...new Set([...identities.map((i) => i.identityId), ...(secret.session ? [secret.session.identityId] : [])])];
-    const appLanes = pay ? ids.flatMap((id) => appKeyCandidates(w, id, pay).flatMap((k) => appKeyLanes({ contractId: pay, ...k }, id, network, appKeyPath(network, id, pay, k.rotation)))) : [];
+    const appLanes = pay ? ids.flatMap((id) => appKeyCandidates(w, id, pay).flatMap((k) => appKeyLanes({ contractId: pay, ...k }, id, appKeyPath(network, id, pay, k.rotation), k.rotation === null ? 'earlier path' : `rotation ${k.rotation}`))) : [];
     return [{ ...lane, family: 'proposal-fee', label: 'Proposal fee deposit', derive: (i: number) => w.derive(proposalDepositPath(network, i)), path: (i: number) => proposalDepositPath(network, i) }, ...appLanes];
   }
   const s = secret.session;
   if (!s) return [];
-  if (s.appKey) return appKeyLanes(s.appKey, s.identityId, network, 'the Dash wallet connection');
+  if (s.appKey) return appKeyLanes(s.appKey, s.identityId, 'the Dash wallet connection', 'connected');
   return [
     {
       ...lane,
@@ -455,27 +455,20 @@ export const proposalFeeFamily: KeyFamily = ({ secret, network, identities }) =>
   ];
 };
 
-/** The lanes of one app key: its deposit addresses (indexes 0..19) and its change address. */
-function appKeyLanes(a: AppKey, identityId: string, network: Network, from: string): KeyLane[] {
-  const short = `${identityId.slice(0, 4)}…`;
+/**
+ * The deposit lane of one app key (indexes 0..19). `variant` tells a phrase's candidate keys apart in the label: the Recover tool finds a
+ * found item's key again by family and label, so two lanes of one family never share a label.
+ */
+function appKeyLanes(a: AppKey, identityId: string, from: string, variant: string): KeyLane[] {
   return [
     {
       family: 'proposal-fee-appkey',
-      label: `Proposal fee deposit (Dash wallet, ${short})`,
+      label: `Proposal fee deposit (Dash wallet, ${identityId.slice(0, 4)}…, ${variant})`,
       gap: PROPOSAL_DEPOSIT_GAP_LIMIT,
       minIndexes: PROPOSAL_DEPOSIT_GAP_LIMIT,
       funding: () => null,
       derive: (i: number) => appKeyDepositKey(a.privateKey, identityId, a.contractId, i),
       path: (i: number) => `HMAC-SHA256(app key at ${from}, "govhub/proposal-collateral/appkey/v1" || ${identityId} || ${a.contractId} || ${i})`,
-    },
-    {
-      family: 'proposal-change-appkey',
-      label: `Proposal fee change (Dash wallet, ${short})`,
-      gap: 1,
-      minIndexes: 1,
-      funding: () => null,
-      derive: (i: number) => appKeyChangeKey(a.privateKey, identityId, a.contractId, i),
-      path: (i: number) => `HMAC-SHA256(app key at ${from}, "govhub/proposal-change/appkey/v1" || ${identityId} || ${a.contractId} || ${i})`,
     },
   ];
 }

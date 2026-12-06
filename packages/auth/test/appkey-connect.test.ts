@@ -58,8 +58,16 @@ describe('paying a proposal fee from a Dash wallet connection (app key)', () => 
     PAY_CONTRACTS.mainnet = PAY;
     try {
       const lanes = proposalFeeFamily({ secret: { wallet }, network: 'mainnet', identities: [{ identityIndex: 0, identityId: ALICE }] });
-      const scanned = lanes.filter((l) => l.family === 'proposal-fee-appkey').flatMap((l) => Array.from({ length: 20 }, (_, i) => addressOf(l.derive(i).publicKey, 'mainnet')));
+      const appLanes = lanes.filter((l) => l.family === 'proposal-fee-appkey');
+      const scanned = appLanes.flatMap((l) => Array.from({ length: 20 }, (_, i) => addressOf(l.derive(i).publicKey, 'mainnet')));
       expect(scanned).toContain(address);
+      // the Recover tool finds an item's key again by family and label: every candidate key (rotations, earlier path) has its own
+      expect(appLanes.length).toBe(3);
+      expect(new Set(lanes.map((l) => `${l.family}|${l.label}`)).size).toBe(lanes.length);
+      const earlier = deriveAppKey(wallet, ALICE, PAY, null);
+      const viaEarlier = addressOf(proposalDepositKey({ kind: 'appkey', index: 2, identityId: ALICE, contractId: PAY, tag: appKeyTag(earlier.publicKey) }, { appKey: { contractId: PAY, ...earlier } }, 'mainnet').publicKey, 'mainnet');
+      const lane = appLanes.find((l) => l.label.endsWith('earlier path)'))!;
+      expect(addressOf(lane.derive(2).publicKey, 'mainnet')).toBe(viaEarlier);
     } finally {
       PAY_CONTRACTS.mainnet = prev;
     }

@@ -96,6 +96,3 @@ function hmacKey(appKey: Uint8Array, what: string, identityId: string, contractI
 export const appKeyDepositKey = (appKey: Uint8Array, identityId: string, contractId: string, index: number): DerivedKey =>
   hmacKey(appKey, 'collateral', identityId, contractId, index);
 
-/** Where what is left after the fee goes unless the user enters an address: HMAC-SHA256(appKey, "govhub/proposal-change/appkey/v1" ‖ …). */
-export const appKeyChangeKey = (appKey: Uint8Array, identityId: string, contractId: string, index = 0): DerivedKey =>
-  hmacKey(appKey, 'change', identityId, contractId, index);
