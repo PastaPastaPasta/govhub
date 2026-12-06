@@ -149,7 +149,7 @@ export function BudgetHeader() {
         <div className="gov-stat">
           <dt>To pass</dt>
           <dd>
-            <span className="num">{formatInt(threshold)}</span> <small>net yes votes</small><span className="gov-stat-note">Feed estimate, 10% of weight</span>
+            <span className="num">{formatInt(threshold)}</span> <small>net yes votes</small><span className="gov-stat-note" title="Estimated from the governance data service: 10% of all masternode voting weight, where an evonode counts 4 times.">10% of all masternode votes</span>
           </dd>
         </div>
       </dl>
@@ -176,11 +176,15 @@ export function BudgetHeader() {
             <span className="key key-notch" /> on each proposal, the pass line: {formatInt(threshold)} net yes votes
           </span>
         </p>
-        <p className="small">
-          The treasury pays out {superblockCadence(params)}, in a special block (a superblock; this one is block {formatInt(c.superblockHeight)}
-          {height ? `, the chain is at ${formatInt(height)}` : ''}). A proposal is paid if its yes votes minus its no votes reach 10% of all masternode
-          weight ({formatInt(threshold)} of {formatInt(c.validWeighted)} reported by the feed; evonodes count 4 times). Proposal pages use the masternode-list read when available, which can differ from this estimate. Passing proposals are paid best first until the budget of{' '}
-          {formatDash(c.budget)} runs out. Votes count until {formatDate(deadline)}, a few days before the payout.
+        <p className="small budget-how">
+          The treasury pays out {superblockCadence(params)}, in one block of the chain called a{' '}
+          <span title={`This payout is block ${formatInt(c.superblockHeight)}${height ? `; the chain is at ${formatInt(height)}` : ''}.`}>superblock</span>. A proposal is
+          paid when its yes votes minus its no votes reach{' '}
+          <span title={`${formatInt(threshold)} of ${formatInt(c.validWeighted)} masternode votes, estimated from the governance data service. An evonode's vote counts 4 times.`}>
+            10% of all masternode votes
+          </span>
+          : {formatInt(threshold)} net yes votes this time. That is an estimate: a proposal page counts its own from the masternode list, and its figure can differ a little. Passing proposals are paid best first until the {formatDash(c.budget)} budget runs out. Votes count
+          until {formatDate(deadline)}, a few days before the payout.
         </p>
         </details>
       </div>
