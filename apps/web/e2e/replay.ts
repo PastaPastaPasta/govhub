@@ -64,8 +64,13 @@ async function installClock(ctx: BrowserContext, base: string, start: number) {
   // the workers are module scripts from the preview server: their first import is the shim, so it runs before any of their modules
   await ctx.route(`${base}${SHIM_PATH}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: shim }));
   await ctx.route((u) => u.href.startsWith(base) && /\/assets\/[^/]*worker[^/]*\.js$/.test(u.pathname), async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
+    try {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
+    } catch (e) {
+      // a test that closes its context while a worker script is still loading ("Response has been disposed") is done with it
+      if (!/disposed|closed|Target page, context or browser has been closed/i.test(String((e as Error)?.message ?? e))) throw e;
+    }
   });
 }
 
