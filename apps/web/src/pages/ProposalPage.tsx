@@ -545,6 +545,8 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                 </p>
               )}
             </section>}
+            {/* the claim, when it is how to write the description: right after where the description goes, before the network's record */}
+            {claimAbout === true && claim}
             <details className="p-claim p-recorded" data-testid="about-recorded" open={!row.content.ok}>
               <summary><h3 id="network-records">What the network records</h3></summary>
               {row.content.ok ? (
@@ -589,7 +591,6 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
               )}
             </details>
           </div>
-          {claimAbout === true && claim}
         </section>
 
         <ErrorBoundary what="discussion">
@@ -629,7 +630,7 @@ function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | nul
           <p>
             <b>Could not check who owns this proposal</b> ({own.error}), so the way to its description is not known yet.
           </p>
-          <p className="form-actions">
+          <p className="form-actions dh-notice__actions">
             <button type="button" className="btn dh-btn" onClick={own.reload} data-testid="describe-retry">
               Try again
             </button>
@@ -655,7 +656,7 @@ function DescribeGuide({ own, ownerId }: { own: Ownership; ownerId: string | nul
               </>
             )}
           </p>
-          <p className="form-actions">
+          <p className="form-actions dh-notice__actions">
             <button type="button" className="btn dh-btn btn-primary dh-btn--primary" onClick={openSignIn} data-testid="describe-signin">
               Sign in
             </button>

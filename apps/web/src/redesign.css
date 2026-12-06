@@ -5,6 +5,9 @@
 html { font-size: 16px; }
 :root { --track: var(--dh-track, var(--dh-sunken)); }
 
+/* where "Write the description" scrolls to: clear of the shell's one-row bar at every width */
+.post-editor, .describe-guide, .claim-panel { scroll-margin-block-start: calc(var(--dh-bar-h) + var(--dh-4)); }
+
 /* Discard on a proposal in progress: as tall as its row, and its hover warns (the shell's button height and ink hover would win otherwise) */
 .pw-discard.dh-btn { height: auto; align-self: stretch; }
 .pw-discard.dh-btn:hover { color: var(--dh-bad); }
