@@ -2,7 +2,7 @@
 // one of two ways to pay: from any wallet through a one-time deposit address this browser watches (path b), or with Dash Core's own
 // `gobject prepare` (path a), whose txid the browser then checks over DAPI.
 import {
-  addressOf, coinType, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, proposalDepositKey, proposalDepositPath, publicKeyOf, wipe, type CollateralFundingView, type DepositKey, type DepositKeySource,
+  addressOf, appKeyChangeKey, appKeyTag, coinType, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, proposalDepositKey, proposalDepositPath, publicKeyOf, wipe, type CollateralFundingView, type DepositKey, type DepositKeySource,
 } from '@govhub/auth';
 import { duffsToDash, GOV_CHAIN_PARAMS, GOVERNANCE_PROPOSAL_FEE_DUFFS, gobjectPrepareCommand, isCollateralChangeAddress } from '@govhub/verify';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -83,7 +83,10 @@ export function BackupBox({ draft, commit, compact = false }: Pick<PayProps, 'dr
 export function PayStep({ draft, commit, services }: PayProps) {
   const { gov, source } = useApp();
   const ready = !!draft.backup;
-  const method = draft.payment?.method;
+  // a Dash wallet sign-in pays by QR code with the app key its wallet granted (appkey.ts); one whose wallet sent none pays with Dash Core
+  const session = useAuth().session;
+  const noAppKey = session?.source === 'wallet' && !session.appKey;
+  const method = noAppKey && draft.payment?.method === 'browser' && !draft.payment.funding ? undefined : draft.payment?.method;
   const problem = payNowProblem(draft.lock!, gov.height.data?.value ?? null, source.now(), GOV_CHAIN_PARAMS[services.network].maturityWindow);
   // only before a way to pay is under way: once a deposit address is shown, or Dash Core's `gobject prepare` may have run, money may
   // already have moved, and the txid must stay enterable
@@ -117,10 +120,20 @@ export function PayStep({ draft, commit, services }: PayProps) {
         {ready && blocked && <RelayDown reason={blocked} recheck={recheck} checking={gate.checking} override={() => setOverride(true)} />}
         {ready && !blocked && !method && (
           <div className="pw-choices">
-            <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>
-              <b>From any Dash wallet</b>
-              <span className="small muted">Scan a QR code with DashPay, Dash Core or any wallet. This page builds the fee transaction and sends what is left back to you.</span>
-            </button>
+            {noAppKey ? (
+              <div className="choice pw-choice-note" data-testid="p-pay-wallet-nokey">
+                <b>From any Dash wallet</b>
+                <span className="small muted">
+                  Not available with this sign-in: your Dash wallet did not share govhub's payment key, which the one-time payment address comes from (so the money can
+                  always be recovered). Pay with Dash Core, or sign in again with an updated Dash wallet or your recovery phrase.
+                </span>
+              </div>
+            ) : (
+              <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>
+                <b>From any Dash wallet</b>
+                <span className="small muted">Scan a QR code with DashPay, Dash Core or any wallet. This page builds the fee transaction and sends what is left back to you.</span>
+              </button>
+            )}
             <button type="button" className="choice" data-testid="p-pay-core" onClick={() => commit((d) => ({ ...d, payment: { method: 'core' } }))}>
               <b>With Dash Core</b>
               <span className="small muted">Run one command in Dash Core's console with a funded wallet, then paste the transaction id here.</span>
@@ -281,6 +294,24 @@ function useDepositSigner(services: WizardServices) {
   const network = services.network;
   const s = auth.session;
   return useMemo(() => {
+    // a Dash wallet sign-in: from the app key, which the same wallet grants again on every connect and its phrase derives
+    const app = s && !s.ended ? s.appKey : undefined;
+    if (s && app) {
+      if (s.network !== network) return { error: 'network' as const };
+      const tag = appKeyTag(app.publicKey);
+      const key = (src: DepositKeySource): DepositKey => proposalDepositKey(src, { appKey: app }, network);
+      const fresh = (index: number): DepositKeySource => ({ kind: 'appkey', index, identityId: s.identityId, contractId: app.contractId, tag });
+      const k = appKeyChangeKey(app.privateKey, s.identityId, app.contractId);
+      const refund = addressOf(k.publicKey, network);
+      wipe(k.privateKey);
+      return {
+        key,
+        fresh,
+        refund,
+        refundLabel:
+          'an address that comes from your Dash wallet connection: connect the same wallet (or sign in with its recovery phrase) and use Settings > Recover funds to move it. Enter an address from your wallet to get it there directly',
+      };
+    }
     if (services.demo) {
       const id = forumSession?.identityId;
       if (!id) return { error: 'sign-in' as const };

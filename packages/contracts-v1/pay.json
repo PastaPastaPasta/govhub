@@ -1,0 +1,15 @@
+{
+  "payKey": {
+    "type": "object",
+    "documentsMutable": false,
+    "canBeDeleted": false,
+    "transferable": 0,
+    "creationRestrictionMode": 1,
+    "signatureSecurityLevelRequirement": 1,
+    "properties": {
+      "v": { "type": "integer", "minimum": 1, "maximum": 1, "position": 0 }
+    },
+    "required": ["v"],
+    "additionalProperties": false
+  }
+}

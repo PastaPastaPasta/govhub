@@ -27,7 +27,8 @@ import { decodeAddress, duffsToDash, GOVERNANCE_PROPOSAL_FEE_DUFFS, isCollateral
 import { bytesEqual, bytesToHex, concatBytes, hash160, hexToBytes, identifierBytes, u32be, wipe } from './bytes.ts';
 import { redact, sleep, tipHeight } from './funding.ts';
 import { addressOf, coinType, isValidPrivateKey, publicKeyOf, type Network } from './keys.ts';
-import type { KeyFamily } from './recovery.ts';
+import { appKeyCandidates, appKeyChangeKey, appKeyDepositKey, appKeyPath, appKeyTag, PAY_CONTRACTS, type AppKey } from './appkey.ts';
+import type { KeyFamily, KeyLane } from './recovery.ts';
 import type { SeedWallet } from './seed.ts';
 import { assertLive } from './signin.ts';
 import { buildProposalCollateral, estimateCollateralFee, FEE_PER_BYTE, p2pkhScript, type Utxo } from './tx.ts';
@@ -67,14 +68,33 @@ export function sessionProposalDepositKey(sessionKey: Uint8Array, identityId: st
   throw new Error('no valid deposit key');
 }
 
-/** How a deposit key is derived: what a record keeps (public) so the same key can be derived again after a reload or on another device. */
-export type DepositKeySource = { kind: 'seed'; index: number } | { kind: 'session'; index: number; identityId: string };
+/**
+ * How a deposit key is derived: what a record keeps (public) so the same key can be derived again after a reload or on another device.
+ * 'appkey': from a Dash wallet connection's app key (appkey.ts); `tag` is that key's hash160, so another key is told apart.
+ */
+export type DepositKeySource =
+  | { kind: 'seed'; index: number }
+  | { kind: 'session'; index: number; identityId: string }
+  | { kind: 'appkey'; index: number; identityId: string; contractId: string; tag: string };
+
+/** What a deposit key can be derived from: the phrase, the signed-in private key, or a Dash wallet connection's app key. */
+export interface DepositSecret {
+  wallet?: SeedWallet | null;
+  sessionKey?: Uint8Array | null;
+  appKey?: AppKey | null;
+}
 
 /**
  * THE derivation (one function for the wizard and for recovery scanners): the deposit key for `source` from the user's seed (kind
  * 'seed') or signed-in private key (kind 'session'). The caller wipes `privateKey`.
  */
-export function proposalDepositKey(source: DepositKeySource, secret: { wallet?: SeedWallet | null; sessionKey?: Uint8Array | null }, network: Network): DepositKey {
+export function proposalDepositKey(source: DepositKeySource, secret: DepositSecret, network: Network): DepositKey {
+  if (source.kind === 'appkey') {
+    const a = secret.appKey;
+    if (!a || a.contractId !== source.contractId) throw new Error('This deposit address belongs to a Dash wallet connection: connect that wallet again, or sign in with its recovery phrase.');
+    if (appKeyTag(a.publicKey) !== source.tag) throw new Error('This deposit address belongs to another key of your Dash wallet: sign in with its recovery phrase to recover it (Settings > Recover funds).');
+    return appKeyDepositKey(a.privateKey, source.identityId, source.contractId, source.index);
+  }
   if (source.kind === 'seed') {
     if (!secret.wallet) throw new Error('This deposit address belongs to a recovery phrase: sign in with that phrase.');
     if (secret.wallet.network !== network) throw new Error(`network mismatch: seed ${secret.wallet.network}, proposal ${network}`);
@@ -411,14 +431,19 @@ export async function runCollateralFunding(o: CollateralFundingOptions): Promise
  * Indexes 0..19 are always scanned (the wizard picks among them at random). Sweep only: this money was meant for the fee burn, never
  * for Platform. A collateral that was made from a deposit spends it, so only money no collateral used shows up.
  */
-export const proposalFeeFamily: KeyFamily = ({ secret, network }) => {
+export const proposalFeeFamily: KeyFamily = ({ secret, network, identities }) => {
   const lane = { gap: PROPOSAL_DEPOSIT_GAP_LIMIT, minIndexes: PROPOSAL_DEPOSIT_GAP_LIMIT, funding: () => null };
   const w = secret.wallet ?? secret.session?.wallet ?? null;
   if (w) {
-    return [{ ...lane, family: 'proposal-fee', label: 'Proposal fee deposit', derive: (i: number) => w.derive(proposalDepositPath(network, i)), path: (i: number) => proposalDepositPath(network, i) }];
+    // the phrase also derives every app key its wallet could have granted govhub (appkey.ts), so wallet-connection payments come back
+    const pay = PAY_CONTRACTS[network];
+    const ids = [...new Set([...identities.map((i) => i.identityId), ...(secret.session ? [secret.session.identityId] : [])])];
+    const appLanes = pay ? ids.flatMap((id) => appKeyCandidates(w, id, pay).flatMap((k) => appKeyLanes({ contractId: pay, ...k }, id, network, appKeyPath(network, id, pay, k.rotation)))) : [];
+    return [{ ...lane, family: 'proposal-fee', label: 'Proposal fee deposit', derive: (i: number) => w.derive(proposalDepositPath(network, i)), path: (i: number) => proposalDepositPath(network, i) }, ...appLanes];
   }
   const s = secret.session;
   if (!s) return [];
+  if (s.appKey) return appKeyLanes(s.appKey, s.identityId, network, 'the Dash wallet connection');
   return [
     {
       ...lane,
@@ -429,3 +454,28 @@ export const proposalFeeFamily: KeyFamily = ({ secret, network }) => {
     },
   ];
 };
+
+/** The lanes of one app key: its deposit addresses (indexes 0..19) and its change address. */
+function appKeyLanes(a: AppKey, identityId: string, network: Network, from: string): KeyLane[] {
+  const short = `${identityId.slice(0, 4)}…`;
+  return [
+    {
+      family: 'proposal-fee-appkey',
+      label: `Proposal fee deposit (Dash wallet, ${short})`,
+      gap: PROPOSAL_DEPOSIT_GAP_LIMIT,
+      minIndexes: PROPOSAL_DEPOSIT_GAP_LIMIT,
+      funding: () => null,
+      derive: (i: number) => appKeyDepositKey(a.privateKey, identityId, a.contractId, i),
+      path: (i: number) => `HMAC-SHA256(app key at ${from}, "govhub/proposal-collateral/appkey/v1" || ${identityId} || ${a.contractId} || ${i})`,
+    },
+    {
+      family: 'proposal-change-appkey',
+      label: `Proposal fee change (Dash wallet, ${short})`,
+      gap: 1,
+      minIndexes: 1,
+      funding: () => null,
+      derive: (i: number) => appKeyChangeKey(a.privateKey, identityId, a.contractId, i),
+      path: (i: number) => `HMAC-SHA256(app key at ${from}, "govhub/proposal-change/appkey/v1" || ${identityId} || ${a.contractId} || ${i})`,
+    },
+  ];
+}

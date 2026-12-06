@@ -34,8 +34,39 @@ chunk) is never fetched. Nothing needs provisioning: the forum contract and the 
 | `CONNECTION_ID` | 16 random bytes per browser and network (localStorage `govhub.appconnect.connection.<network>`) |
 | `CREATED_AT` | now |
 
-No `IDENTITY_HINT`, no CRITICAL, no `ENC_BINDING`. Every forum document type requires HIGH, so the one key can write comments,
-reactions, posts, profiles and block lists, and nothing else: no credit transfers, no other contract, no key changes.
+No `IDENTITY_HINT`, no CRITICAL. Every forum document type requires HIGH, so the one key can write comments, reactions, posts,
+profiles and block lists, and nothing else: no credit transfers, no other contract, no key changes.
+
+### The app key (proposal payments)
+
+Once govhub's **pay contract** is registered on a network (`PAY_CONTRACTS` in `packages/auth/src/appkey.ts`), the request changes:
+
+| Field | Value |
+| --- | --- |
+| `appId` | the pay contract (`packages/contracts-v1/pay.json`, same owner as the forum contract, as the DIP's owner rule requires) |
+| `ENC_BINDING` | one: the pay contract, purpose ENCRYPTION |
+
+The pay contract has `requiresIdentityEncryptionBoundedKey = 0`: each identity has one ENCRYPTION key for it, and Platform keeps that
+first key for good, so it never rotates (the setting cannot be changed after registration). The wallet derives that key from its phrase
+at `m/9'/coin'/5'/7'/0'/identityId'/payContract'/1'/0'` (DIP-14 256-bit indexes), registers it on the first connect, and sends the
+same key on every connect after that. govhub keeps it in the tab's memory with the session key (wiped on sign-out) and derives from it:
+
+- the one-time fee deposit key `HMAC-SHA256(appKey, "govhub/proposal-collateral/appkey/v1" || identity || payContract || u32(index) || ctr)`,
+  index 0..19 as for the other sign-ins;
+- the default change address `HMAC-SHA256(appKey, "govhub/proposal-change/appkey/v1" || identity || payContract || u32(0) || ctr)`.
+
+So a wallet sign-in pays by QR code without signing out, and anything at those addresses comes back whenever the same wallet connects
+again, or when its recovery phrase is used (Settings > Recover funds derives the app key, rotations 0-1 and the earlier path without
+the rotation level, for each identity of the phrase). A deposit's record keeps the app key's hash160, so a different key says so
+instead of showing another address.
+
+Recovery limits:
+
+- A wallet MAY leave the key out (the DIP lets it, for example when another wallet controls the identity). That session gets Dash Core
+  only, and the QR choice says why.
+- The key belongs to the contract, not to govhub: any app a user lets their wallet grant the pay contract's key to could derive
+  these addresses. Wallets warn when an encryption binding names a contract the requesting app's owner does not own; govhub's is its own.
+- Funds always stay recoverable from the recovery phrase, which derives the same key.
 
 ## What the page does
 
@@ -62,8 +93,8 @@ through the wallet session's signer (`apps/web/src/session/authSession.ts`), whi
 wallet session has ended. Reconnect with App Connect to continue.", whose Reconnect button opens the App Connect sign-in again. No
 session is restored at startup (the key lives in the tab's memory only), so there is nothing to check then.
 
-A wallet session cannot top up, add a passkey, pay for or submit a proposal (each derives from or stores the signing key, which is
-temporary), request a masternode badge (it posts to the badge contract, so the token could never be posted), or open a saved
+A wallet session pays for and submits a proposal with Dash Core, or by QR code once its wallet grants the app key (above). It cannot
+top up or add a passkey (each derives from or stores the signing key, which is temporary), request a masternode badge (it posts to the badge contract, so the token could never be posted), or open a saved
 masternode keyring. Those views say why instead, and a write to any contract but the forum
 is refused before it reaches Platform, so a misrouted write never spends the key's budget.
 

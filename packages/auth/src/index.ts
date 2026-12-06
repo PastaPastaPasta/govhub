@@ -3,6 +3,7 @@
 export * from './keys.ts';
 export * from './nodes.ts';
 export * from './seed.ts';
+export * from './appkey.ts';
 export * from './layout.ts';
 export * from './tx.ts';
 export * from './platform.ts';

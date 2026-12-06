@@ -16,7 +16,7 @@ import {
   type Poller,
   type RejectReason,
 } from '@govhub/auth/appconnect';
-import { fromBase64, toBase64 } from '@govhub/auth';
+import { fromBase64, PAY_CONTRACTS, toBase64 } from '@govhub/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
@@ -28,7 +28,7 @@ import { useDpnsNames } from '../ui/useDpnsNames.ts';
 import { useAuth } from './context.tsx';
 import { Qr } from './Qr.tsx';
 import { plainErrorText } from './runtime.ts';
-import { demoWallet, type DemoWallet } from './walletDemo.ts';
+import { DEMO_PAY_CONTRACT, demoWallet, type DemoWallet } from './walletDemo.ts';
 
 const CONNECTION_KEY = 'govhub.appconnect.connection.';
 
@@ -97,7 +97,7 @@ export default function WalletSignIn() {
       const wallet = demo ? demoWallet() : null;
       const port: AppConnectPort = wallet ? wallet.port : createEvoAppConnectPort(await getSdk(registry));
       if (!live) return;
-      req = makeLoginRequest({ contractId, network, connectionId: connectionId(network), now: Date.now() });
+      req = makeLoginRequest({ contractId, payContractId: demo ? DEMO_PAY_CONTRACT : PAY_CONTRACTS[network], network, connectionId: connectionId(network), now: Date.now() });
       setSim(wallet && { wallet, request: req.request });
       setPhase({ kind: 'waiting', uri: req.uri });
       poller.current = startPolling({

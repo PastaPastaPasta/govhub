@@ -6,7 +6,7 @@
 //   init-utxo <txid>           record the funding output of <txid> that pays the seed's funding address (once; IS- or chain-locked)
 //   fund <idx>                 pay the plan's deposit for identity <idx> and create it (runFunding); idx 3 must be done first
 //   transfer-key <idx>         add key 3 TRANSFER/CRITICAL (m/9'/5'/5'/0'/0'/idx'/3') to identity 0 or 1 (MASTER-signed update)
-//   contract <name>            register gov | forum | badge | mod from packages/contracts-v1/<name>.json, CRITICAL key of its owner
+//   contract <name>            register gov | forum | badge | mod | pay from packages/contracts-v1/<name>.json, CRITICAL key of its owner
 //   key-files                  write the server key files (bridge HIGH key, issuer HIGH key, issuer HMAC secret) under $DIR/server
 //   issuer-critical <write|remove>   the issuer's CRITICAL key file for `issuer publish-keys` (remove it right after)
 //
@@ -59,11 +59,14 @@ const PLAN: Record<number, { role: string; depositDuffs: bigint }> = {
   3: { role: 'badge issuer', depositDuffs: 3_000_000n },
 };
 /** Registration fees measured offline at PV13 (pv13_contracts.rs), in DASH. */
-const CONTRACTS: Record<string, { owner: number; file: string; expectedFeeDash: number }> = {
+const CONTRACTS: Record<string, { owner: number; file: string; expectedFeeDash: number; config?: { requiresIdentityEncryptionBoundedKey: number } }> = {
   gov: { owner: 1, file: 'gov.json', expectedFeeDash: 0.27 },
   forum: { owner: 0, file: 'forum.json', expectedFeeDash: 0.42 },
   badge: { owner: 0, file: 'badge.json', expectedFeeDash: 0.22 },
   mod: { owner: 2, file: 'mod.json', expectedFeeDash: 0.14 },
+  // App Connect's app id and the app key's contract (src/appkey.ts): owned by the forum's owner (the DIP's owner consistency), and a
+  // unique ENCRYPTION key per identity that Platform never lets rotate. The requirement cannot be changed after registration.
+  pay: { owner: 0, file: 'pay.json', expectedFeeDash: 0.1, config: { requiresIdentityEncryptionBoundedKey: 0 } },
 };
 const TRANSFER_KEY_IDENTITIES = [0, 1];
 /** A one-input payment with change is ~226 B at 1 duff/B; anything far above that is a bug, never paid. */
@@ -436,8 +439,17 @@ async function contract(name: string | undefined) {
   const text = readFileSync(join(CONTRACTS_DIR, c.file), 'utf8');
   const sha = createHash('sha256').update(text).digest('hex');
   const schemas = JSON.parse(text);
-  const newContract = (nonce: bigint) => new evo.DataContract({ ownerId, identityNonce: nonce, schemas, fullValidation: true, platformVersion: pv } as never);
-  const wantSchemas = JSON.stringify(canon((newContract(1n).toJSON(pv) as { documentSchemas: unknown }).documentSchemas));
+  const newContract = (nonce: bigint) => {
+    const dc = new evo.DataContract({ ownerId, identityNonce: nonce, schemas, fullValidation: true, platformVersion: pv } as never);
+    if (!c.config) return dc;
+    const j = dc.toJSON(pv) as { config: object };
+    return evo.DataContract.fromJSON({ ...j, config: { ...j.config, ...c.config } } as never, true, pv);
+  };
+  const shape = (x: { toJSON(pv: number): unknown }) => {
+    const j = x.toJSON(pv) as { documentSchemas: unknown; config?: Record<string, unknown> };
+    return JSON.stringify(canon({ documentSchemas: j.documentSchemas, encryption: j.config?.requiresIdentityEncryptionBoundedKey ?? null }));
+  };
+  const wantSchemas = shape(newContract(1n));
   /** Proved read of `id` (retried while absent): 'absent', 'same' (this file's schemas, this owner) or 'other'. Read errors throw. */
   const probe = async (id: string, tries: number): Promise<'absent' | 'same' | 'other'> => {
     let back: Awaited<ReturnType<typeof fetchContract>> = null;
@@ -446,7 +458,7 @@ async function contract(name: string | undefined) {
       if (!back && i + 1 < tries) await sleep(3000);
     }
     if (!back) return 'absent';
-    const same = JSON.stringify(canon((back.toJSON(pv) as { documentSchemas: unknown }).documentSchemas)) === wantSchemas && back.ownerId.toString() === ownerId;
+    const same = shape(back) === wantSchemas && back.ownerId.toString() === ownerId;
     return same ? 'same' : 'other';
   };
   /** True when `id` is there with this file's schemas and owner; throws when something else is at that id. */

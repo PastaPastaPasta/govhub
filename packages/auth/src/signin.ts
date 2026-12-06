@@ -1,5 +1,6 @@
 // Sign-in: from a seed (discovery like DashPay iOS / Yappr, key probing like Evo Tool) or from a pasted key (EvoVote-style).
 // A session signs with the identity's HIGH authentication key, else its CRITICAL one; never MASTER (PLAN r3.2 4.1).
+import type { AppKey } from './appkey.ts';
 import { hash160, wipe } from './bytes.ts';
 import { isLoginKey, parsePrivateKey, privateKeyMatches, publicKeyOf, SecurityLevel, type IdentityKeyInfo, type Network } from './keys.ts';
 import { CREATE_KEYS, LATER_KEYS, MASTER_KEY_ID, type KeySpec } from './layout.ts';
@@ -26,6 +27,8 @@ export interface Session {
   readonly credentialId?: Uint8Array;
   /** The one contract the key may sign for (source 'wallet': its contract bounds). Writes to any other contract are refused here. */
   readonly boundContractId?: string;
+  /** Source 'wallet': the app key the wallet granted for govhub's pay contract (appkey.ts), when it sent one. Wiped by `end()`. */
+  readonly appKey?: AppKey;
   /** True once `end()` ran: the key bytes are zero and must never be used again (refused by runFunding and storeInVault). */
   readonly ended: boolean;
   end(): void;
@@ -41,6 +44,7 @@ export function makeSession(o: Omit<Session, 'end' | 'ended'>): Session {
     end() {
       ended = true;
       wipe(o.privateKey);
+      if (o.appKey) wipe(o.appKey.privateKey);
       o.wallet?.wipe();
     },
   };

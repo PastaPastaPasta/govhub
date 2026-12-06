@@ -3,6 +3,7 @@
 import { HDKey } from '@scure/bip32';
 import { entropyToMnemonic, generateMnemonic, mnemonicToEntropy, mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
+import { dip14HardenedChild } from './appkey.ts';
 import { wipe } from './bytes.ts';
 import { coinType, publicKeyOf, type Network } from './keys.ts';
 
@@ -131,6 +132,32 @@ export class SeedWallet {
       return { privateKey, publicKey: publicKeyOf(privateKey) };
     } finally {
       node.wipePrivateData();
+    }
+  }
+
+  /** `prefix`, then DIP-14 hardened 256-bit children `ids`, then BIP32 hardened children `tail` (DIP-13 application keys). */
+  deriveDip14(prefix: string, ids: Uint8Array[], tail: number[]): DerivedKey {
+    if (!this.#root) throw new Error('wallet was wiped');
+    const base = this.#root.derive(prefix);
+    let node: { privateKey: Uint8Array; chainCode: Uint8Array } = { privateKey: base.privateKey!.slice(), chainCode: base.chainCode!.slice() };
+    base.wipePrivateData();
+    for (const id of ids) {
+      const next = dip14HardenedChild(node, id);
+      wipe(node.privateKey);
+      node = next;
+    }
+    let hd = new HDKey({ privateKey: node.privateKey, chainCode: node.chainCode });
+    wipe(node.privateKey);
+    for (const t of tail) {
+      const child = hd.deriveChild(t + 0x80000000);
+      hd.wipePrivateData();
+      hd = child;
+    }
+    try {
+      const privateKey = hd.privateKey!.slice();
+      return { privateKey, publicKey: publicKeyOf(privateKey) };
+    } finally {
+      hd.wipePrivateData();
     }
   }
 
