@@ -58,7 +58,7 @@ export function NewProposalPage() {
     // saved, or not this sign-in's to show as its own (the hand-off expired or was taken since this render): show what storage has now
     if (next || !draftVisibleTo(draft, me) || closeHandoff(draft, me)) setNonce((n) => n + 1);
   }, [me, draft, store, network]);
-  /** Opens a draft with the page's network, profile and demo mode, as main's opening replaces the rest of the query (a demo `?walletsim=` included). */
+  /** Opens a draft on the page's network, profile and demo mode (they live in the URL); the rest of the query, a demo `?walletsim=` included, is dropped. */
   const openDraft = (d: string) =>
     setParams((p) => {
       const n = new URLSearchParams(keptSearch(`?${p}`));
