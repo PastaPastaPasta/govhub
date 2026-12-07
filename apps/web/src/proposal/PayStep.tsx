@@ -150,13 +150,13 @@ function ChangeMethod({ core, clear }: { core: boolean; clear(): void }) {
   const [asking, setAsking] = useState(false);
   if (asking) {
     return (
-      <div className="notice-box small" role="alert" data-testid="p-pay-change-confirm">
+      <div className="notice-box dh-notice dh-notice--info small" role="alert" data-testid="p-pay-change-confirm">
         <p>Only choose another way if you have not run the gobject prepare command: once it has run, the fee is paid. Paste its transaction id above instead.</p>
         <div className="form-actions">
-          <button type="button" className="btn btn-s" onClick={clear} data-testid="p-pay-change-confirm-yes">
+          <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={clear} data-testid="p-pay-change-confirm-yes">
             I have not run it
           </button>
-          <button type="button" className="btn btn-s btn-quiet" onClick={() => setAsking(false)}>
+          <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => setAsking(false)}>
             Stay here
           </button>
         </div>
@@ -164,7 +164,7 @@ function ChangeMethod({ core, clear }: { core: boolean; clear(): void }) {
     );
   }
   return (
-    <button type="button" className="btn btn-s btn-quiet" onClick={() => (core ? setAsking(true) : clear())} data-testid="p-pay-change">
+    <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => (core ? setAsking(true) : clear())} data-testid="p-pay-change">
       Choose another way to pay
     </button>
   );
