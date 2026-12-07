@@ -2,7 +2,7 @@
 // one of two ways to pay: from any wallet through a one-time deposit address this browser watches (path b), or with Dash Core's own
 // `gobject prepare` (path a), whose txid the browser then checks over DAPI.
 import {
-  addressOf, bytesToHex, coinType, hexToBytes, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, paymentPhraseTag, pickCollateralInputs, proposalDepositKey, proposalDepositPath, publicKeyOf, randomBytes, SeedWallet, wipe,
+  addressOf, bytesToHex, coinType, hexToBytes, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, paymentPhraseTag, proposalDepositKey, proposalDepositPath, publicKeyOf, randomBytes, SeedWallet, wipe,
   type CollateralFundingView, type DepositKey, type DepositKeySource,
 } from '@govhub/auth';
 import { duffsToDash, GOV_CHAIN_PARAMS, GOVERNANCE_PROPOSAL_FEE_DUFFS, gobjectPrepareCommand, isCollateralChangeAddress } from '@govhub/verify';
@@ -612,12 +612,9 @@ export function PhraseLeftover({ draft, services }: { draft: ProposalDraft; serv
 }
 
 /** Where a payment's change goes: the address that paid (when asked and known), else its refund address. */
-const changeAddressOf = (f: NonNullable<DraftPayment['funding']>): string => {
-  if (!f.changeToPayer) return f.refundAddress;
-  // the payments the fee transaction spends, in its order (after it is built, those are the deposits): its first known payer
-  const spent = f.tx ? f.deposits : (pickCollateralInputs(f.deposits) ?? f.deposits);
-  return spent.find((d) => d.from)?.from ?? f.refundAddress;
-};
+// once the fee transaction is built (before it, more payments can still arrive and change which one pays): its spent payments are the
+// deposits, largest first, and the change went to the first known payer among them
+const changeAddressOf = (f: NonNullable<DraftPayment['funding']>): string => (f.changeToPayer ? (f.deposits.find((d) => d.from)?.from ?? f.refundAddress) : f.refundAddress);
 
 function BrowserPay({ draft, commit, services, walletSession = false }: PayProps) {
   const funding = draft.payment?.funding;
@@ -866,7 +863,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
           </div>
           <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
           <p className="muted small pw-change-note" data-testid="p-change-note">
-            {f.changeToPayer && !f.deposits.some((d) => d.from) ? (
+            {f.changeToPayer && !f.tx ? (
               <>Any extra goes back to the address you pay from (if govhub can't tell which: <span className="break">{f.refundAddress}</span>).</>
             ) : (
               <>
