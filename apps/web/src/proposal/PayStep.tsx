@@ -279,7 +279,7 @@ function RelayDown({ reason, recheck, checking, override }: { reason: string; re
           </button>
         </div>
       </div>
-      <details className="pw-details">
+      <details className="pw-details dh-disclosure">
         <summary>Advanced: already paid, or submitting with your own Dash Core?</summary>
         <p className="small">
           If you already paid this fee, or you run Dash Core and will submit the proposal yourself (the next step shows the command), you can continue. Without a working relay, nothing
@@ -566,7 +566,7 @@ function ShowPhrase({ draft, network, note = 'This browser keeps it until the fe
   const words = useMemo(() => (open ? phraseWords(draft, network) : null), [open, draft.paymentPhrase?.entropy, network]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!draft.paymentPhrase) return null;
   return (
-    <details className="pw-details" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} data-testid="p-phrase-show-again">
+    <details className="pw-details dh-disclosure" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} data-testid="p-phrase-show-again">
       <summary>Show the recovery phrase for this payment</summary>
       {words && (
         <ol className="pw-words" data-testid="p-phrase-again-words">
