@@ -2,7 +2,7 @@
 // one of two ways to pay: from any wallet through a one-time deposit address this browser watches (path b), or with Dash Core's own
 // `gobject prepare` (path a), whose txid the browser then checks over DAPI.
 import {
-  addressOf, bytesToHex, coinType, hexToBytes, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, paymentPhraseTag, proposalDepositKey, proposalDepositPath, publicKeyOf, randomBytes, SeedWallet, wipe,
+  addressOf, bytesToHex, coinType, hexToBytes, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, paymentPhraseTag, pickCollateralInputs, proposalDepositKey, proposalDepositPath, publicKeyOf, randomBytes, SeedWallet, wipe,
   type CollateralFundingView, type DepositKey, type DepositKeySource,
 } from '@govhub/auth';
 import { duffsToDash, GOV_CHAIN_PARAMS, GOVERNANCE_PROPOSAL_FEE_DUFFS, gobjectPrepareCommand, isCollateralChangeAddress } from '@govhub/verify';
@@ -581,7 +581,12 @@ function ShowPhrase({ draft, network }: { draft: ProposalDraft; network: WizardS
 }
 
 /** Where a payment's change goes: the address that paid (when asked and known), else its refund address. */
-const changeAddressOf = (f: NonNullable<DraftPayment['funding']>): string => (f.changeToPayer ? (f.deposits.find((d) => d.from)?.from ?? f.refundAddress) : f.refundAddress);
+const changeAddressOf = (f: NonNullable<DraftPayment['funding']>): string => {
+  if (!f.changeToPayer) return f.refundAddress;
+  // the payments the fee transaction spends, in its order (after it is built, those are the deposits): its first known payer
+  const spent = f.tx ? f.deposits : (pickCollateralInputs(f.deposits) ?? f.deposits);
+  return spent.find((d) => d.from)?.from ?? f.refundAddress;
+};
 
 function BrowserPay({ draft, commit, services, walletSession = false }: PayProps) {
   const funding = draft.payment?.funding;

@@ -169,7 +169,7 @@ export interface CollateralFundingRecord {
   govHashRaw: string;
   /** P2PKH address the change goes to (with `changeToPayer`: only when the payer's address is not known). */
   refundAddress: string;
-  /** Send the change back to the address that paid (the first counted payment's `from`), when it is known. */
+  /** Send the change back to the address that paid (the first payer among the payments the fee transaction spends, largest first), when known. */
   changeToPayer?: boolean;
   watchFromHeight?: number;
   deposits: CollateralDeposit[];
@@ -401,7 +401,7 @@ export async function runCollateralFunding(o: CollateralFundingOptions): Promise
         rec.state = 'building';
         const inputs = pickCollateralInputs(rec.deposits)!;
         const utxos: Utxo[] = inputs.map((d) => ({ txid: d.txid, vout: d.vout, value: BigInt(d.value) }));
-        // change back to the payer when asked and known (the first counted payment's address), else to the refund address
+        // change back to the payer when asked and known (the first payer among the spent payments, largest first), else to the refund address
         const payer = rec.changeToPayer ? inputs.find((d) => d.from)?.from : undefined;
         const back = (payer && decodeAddress(payer, network)) || refund;
         if (back.type !== 'p2pkh') throw new CollateralFundingError('the change address must be a P2PKH address');
