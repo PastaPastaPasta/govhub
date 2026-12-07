@@ -320,7 +320,10 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
         >
           <p id={textId}>
             Discard “{name}”? It is deleted from this browser and can't be brought back here{d.backup ? ', though the backup file you saved still restores it' : ''}.
-            {d.payment?.funding && ' If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does).'}
+            {d.payment?.funding &&
+              (d.payment.funding.source.kind === 'payment-phrase'
+                ? " If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does, with the recovery phrase you saved for it)."
+                : ' If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does).')}
             {method === 'core' && ' If you already ran the gobject prepare command, the fee is paid: keep it instead, to submit the proposal.'}
           </p>
           {error && (
@@ -367,6 +370,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       };
       const problem = staleSaveProblem(stored, cur, next);
       if (problem) refuse(problem);
+      // a payment phrase another tab saved stays: only a tab that had it may drop it (once the fee is paid)
+      if (stored?.paymentPhrase && !next.paymentPhrase && cur.paymentPhrase?.tag !== stored.paymentPhrase.tag) next.paymentPhrase = stored.paymentPhrase;
       // a deposit address another tab showed stays reserved even when this save drops it
       const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
       const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));

@@ -131,6 +131,24 @@ describe("the recovery phrase made for a payment", () => {
     const restored = readBackup(text, 'mainnet');
     expect(mergeDraft(d, restored).paymentPhrase).toEqual(phrase);
   });
+
+  it('a phrase planted in a backup file is never taken: its author would hold the deposit key', () => {
+    const planted = { entropy: 'ff'.repeat(16), tag: 'cd'.repeat(20), savedAt: 1 };
+    const o = JSON.parse(backupFile(locked()).text);
+    o.draft.paymentPhrase = planted;
+    const restored = readBackup(JSON.stringify(o), 'mainnet');
+    expect(restored.paymentPhrase).toBeUndefined();
+    expect(mergeDraft(null, { ...restored, paymentPhrase: planted }).paymentPhrase).toBeUndefined();
+    const local = { ...locked(), id: restored.id };
+    expect(mergeDraft(local, { ...restored, paymentPhrase: planted }).paymentPhrase).toBeUndefined();
+    expect(mergeDraft({ ...local, paymentPhrase: phrase }, { ...restored, paymentPhrase: planted }).paymentPhrase).toEqual(phrase);
+  });
+
+  it('a tab that fell behind can neither replace nor drop the phrase another tab saved', () => {
+    const d = { ...locked(), paymentPhrase: phrase };
+    expect(staleSaveProblem(d, { ...d, paymentPhrase: undefined }, { ...d, paymentPhrase: { entropy: '11'.repeat(16), tag: 'ef'.repeat(20) } })).toMatch(/payment was set up in another tab/);
+    expect(staleSaveProblem(d, d, { ...d, paymentPhrase: { ...phrase, savedAt: 2 } })).toBeNull();
+  });
 });
 
 describe('deposit index', () => {

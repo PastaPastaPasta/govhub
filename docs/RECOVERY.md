@@ -69,7 +69,8 @@ Acting on an item is safe to repeat:
 ## Audit: where DASH can get stuck
 
 "This browser" means the funding record in localStorage (`storageFundingStore`). It holds public data only: txids, the signed lock and
-the IS-lock. "Recover" means the tool above, from the phrase or key on any device.
+the IS-lock. The one secret govhub keeps in localStorage is a proposal's payment phrase (below), with that proposal, until its fee is
+paid; it is never in a backup file. "Recover" means the tool above, from the phrase or key on any device.
 
 | Situation | What happens | Recoverable before | Now | Needs this browser's storage |
 |---|---|---|---|---|
@@ -114,6 +115,7 @@ testnet. The phrase is BIP39 English with **no passphrase**.
 | Top-up | `m/9'/coin'/5'/2'/i'/n`: identity index `i` hardened, top-up `n` not hardened (key-wallet `IdentityTopUp { registration_index }`, DIP-13) | The n-th top-up of identity `i` |
 | Top-up with a pasted key | `HMAC-SHA256(key = the 32-byte signed-in private key, msg = "govhub/topup/v1" ‖ identity id (32 bytes) ‖ u32be(n) ‖ u8(ctr))`, `ctr` = 0, then 1, … until the result is a valid private key | The n-th top-up while signed in with a pasted key (no phrase). Only govhub derives it. |
 | Proposal fee deposit | `m/9'/coin'/100'/0'/n`: DIP-9 feature `100'` (unregistered, govhub's own), branch `0'`, index `n` **not hardened** (DIP-13's convention for funding keys) | The one-time address a proposal fee is paid to from the browser (the creation wizard). The wizard picks a free `n` among 0..19 at random; Recover always scans 0..19 plus a gap of 20 (`proposalFeeFamily`). |
+| Proposal fee payment phrase (Dash wallet sign-ins) | A 12-word BIP39 phrase govhub makes for one payment; the user saves it (download, two words typed back) before any address is shown. Deposit `m/9'/coin'/100'/0'/n` of that phrase (as above); fallback change `m/9'/coin'/100'/0'/20`; tag (which phrase a record belongs to) = hash160 of `m/9'/coin'/100'/1'`, never used on chain | A Dash wallet (App Connect) sign-in holds only a temporary key, so a QR payment comes from this phrase. It is not an identity and never signs in. Kept in this browser with the proposal until the fee is paid (longer when change went to the fallback or a payment came late), never in the backup file; a restored proposal asks for the words. Recover with the phrase scans both addresses (`proposalFeeFamily`, lane "Proposal fee deposit"). Change goes back to the address that paid (the first payment's P2PKH input) unless the user entered one; else to the fallback. Wallets restoring the words do not show these addresses. |
 | Proposal fee deposit with a pasted key | `HMAC-SHA256(key = the signed-in private key, msg = "govhub/proposal-collateral/v1" ‖ identity id (32 bytes) ‖ u32be(n) ‖ u8(ctr))`, as the top-up rule | The same, while signed in with a pasted key (no phrase). Only govhub derives it. |
 
 **Identity keys and the account-setup key are the same as in the modern Dash wallets.** Identity authentication keys were already

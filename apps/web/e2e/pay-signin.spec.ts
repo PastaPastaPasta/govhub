@@ -35,6 +35,9 @@ async function savePhrase(page: Page): Promise<string[]> {
   await expect(page.getByTestId('p-phrase')).toBeVisible();
   const words = (await page.getByTestId('p-phrase-words').locator('li').allTextContents()).map((w) => w.trim());
   expect(words).toHaveLength(12);
+  // the words are hidden while two of them are asked for
+  await page.getByTestId('p-phrase-next').click();
+  await expect(page.getByTestId('p-phrase-words')).toHaveCount(0);
   const n = async (id: string) => Number((await page.getByTestId(id).locator('xpath=..').textContent())!.match(/Word (\d+)/)![1]) - 1;
   const a = await n('p-phrase-a');
   const b = await n('p-phrase-b');

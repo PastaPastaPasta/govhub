@@ -250,6 +250,8 @@ export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraf
   if (!stored) return canDiscard(next) ? 'This proposal was discarded in another tab or window.' : null;
   if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
   if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
+  // two tabs never each keep their own payment phrase: the one saved first stays (its words may be what the user wrote down)
+  if (stored.paymentPhrase && next.paymentPhrase && stored.paymentPhrase.tag !== next.paymentPhrase.tag) return "This proposal's payment was set up in another tab or window.";
   const sf = stored.payment?.funding;
   const nf = next.payment?.funding;
   const reset = !!sf && !!nf && nf.address === sf.address && (nf.rejected?.length ?? 0) > (sf.rejected?.length ?? 0);
@@ -426,8 +428,10 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
   }
   if (!o || o.format !== BACKUP_FORMAT) throw new BackupError('This is not a govhub proposal backup file.');
   if (o.version !== 1) throw new BackupError(`This backup is version ${String(o.version)}; this govhub reads version 1.`);
-  const d = o.draft as ProposalDraft;
-  if (!isDraft(d)) throw new BackupError('The backup file is damaged (the proposal draft is missing or malformed).');
+  const raw = o.draft as ProposalDraft;
+  if (!isDraft(raw)) throw new BackupError('The backup file is damaged (the proposal draft is missing or malformed).');
+  // a payment phrase never comes from a file: one planted there would make a deposit address whose key its author holds
+  const { paymentPhrase: _planted, ...d } = raw;
   if (d.network !== network) throw new BackupError(`This backup is for Dash ${d.network}; govhub is set to ${network}. Switch the network profile in Settings, then restore it.`);
   if (d.lock) {
     const l = d.lock;
@@ -455,18 +459,25 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
 }
 
 /** Which of two copies of the same draft to keep: the one further along (a backup can be older than this browser's copy, or newer). */
+function withoutPhrase(d: ProposalDraft): ProposalDraft {
+  if (d.paymentPhrase === undefined) return d;
+  const { paymentPhrase: _p, ...rest } = d;
+  return rest;
+}
+
 export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft): ProposalDraft {
-  if (!local) return imported;
+  if (!local) return withoutPhrase(imported);
   // another owner's copy is never replaced or shown: the import becomes a draft of its own
-  if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...imported, id: newDraft(imported.network).id };
-  if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...imported, id: newDraft(imported.network).id };
+  if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...withoutPhrase(imported), id: newDraft(imported.network).id };
+  if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...withoutPhrase(imported), id: newDraft(imported.network).id };
   // a deposit address shown before going back to Review stays reserved, whichever copy is kept
   const retired = [...new Set([...(local.retiredDeposits ?? []), ...(imported.retiredDeposits ?? [])])];
   // the payment's recovery phrase lives only in this browser (never in a backup): an imported copy keeps the local one
   const phrase = local.paymentPhrase;
   const keep = (d: ProposalDraft): ProposalDraft => {
-    const out = retired.length ? { ...d, retiredDeposits: retired } : d;
-    return phrase && !out.paymentPhrase ? { ...out, paymentPhrase: phrase } : out;
+    if (d === local) return retired.length ? { ...d, retiredDeposits: retired } : d;
+    const out = retired.length ? { ...withoutPhrase(d), retiredDeposits: retired } : withoutPhrase(d);
+    return phrase ? { ...out, paymentPhrase: phrase } : out;
   };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return keep(imported);

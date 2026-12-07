@@ -3,6 +3,7 @@
 // collateral saved before its broadcast, resume without a second collateral, refused inputs).
 import { parseTx, type Dapi, type WatchHandlers } from '@govhub/dapi';
 import { checkCollateralTx, collateralScript, decodeAddress, duffsToDash, encodeAddress, GOVERNANCE_PROPOSAL_FEE_DUFFS, governanceObjectHash, p2pkhAddress } from '@govhub/verify';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { describe, expect, it } from 'vitest';
 import { bytesToHex, hash160, hexToBytes } from '../src/bytes.ts';
 import { addressOf, publicKeyOf } from '../src/keys.ts';
@@ -245,6 +246,16 @@ describe('runCollateralFunding', () => {
     // a payment whose first input is not a P2PKH spend has no known payer: the refund address gets it
     expect(payerAddress({ inputs: [{ script: new Uint8Array([0x00, 0x14, ...new Uint8Array(20)]) }] }, 'testnet')).toBeNull();
     expect(payerAddress({ inputs: [] }, 'testnet')).toBeNull();
+    const sig = new Uint8Array(71).fill(0x30);
+    // an uncompressed key: its legacy address
+    const unc = secp256k1.getPublicKey(payer, false);
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([71, ...sig, 65, ...unc]) }] }, 'testnet')).toBe(addressOf(unc, 'testnet'));
+    // P2SH multisig (OP_0 <sig> <sig> <redeem script>) and P2PK (<sig> alone): no payer, the refund address gets the change
+    const redeem = new Uint8Array(71).fill(0x52);
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([0x00, 71, ...sig, 71, ...sig, 0x4c, 71, ...redeem]) }] }, 'testnet')).toBeNull();
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([71, ...sig]) }] }, 'testnet')).toBeNull();
+    // a 33-byte second push that is not a key
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([71, ...sig, 33, ...new Uint8Array(33).fill(0x05)]) }] }, 'testnet')).toBeNull();
   });
 
   it('a payment of exactly 1 DASH is short: nothing is built, and the QR code asks for the rest', async () => {
