@@ -15,7 +15,7 @@ import { errText } from '../lib/format.ts';
 import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { CopyButton } from '../ui/vote/common.tsx';
-import { backupFile, backupMilestone, canUnlock, feePaid, type DraftPayment, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
+import { backupFile, backupMilestone, canUnlock, feePaid, phraseLeftoverDuffs, type DraftPayment, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
 import { demoDepositKey, demoDepositSource, type CollateralCheck, type WizardServices } from './services.ts';
 
 export interface PayProps {
@@ -195,8 +195,8 @@ function BackToReview({ draft, commit }: Pick<PayProps, 'draft' | 'commit'>) {
           <p>
             {funding ? (
               <>
-                Only go back if you have not sent anything to <span className="break">{funding.address}</span>. Money sent there is not lost (Settings → Recover funds returns it), but
-                it would not pay for the changed proposal.
+                Only go back if you have not sent anything to <span className="break">{funding.address}</span>. Money sent there is not lost (Settings → Recover funds returns it
+                {funding.source.kind === 'payment-phrase' ? ', with the recovery phrase you saved for this payment' : ''}), but it would not pay for the changed proposal.
               </>
             ) : (
               <>Only go back if you have not run the gobject prepare command: once it has run, the fee is paid for these exact details.</>
@@ -224,7 +224,7 @@ function BackToReview({ draft, commit }: Pick<PayProps, 'draft' | 'commit'>) {
               {collateralTxid(draft) || draft.payment?.funding?.state === 'broadcast'
                 ? 'The fee transaction exists and commits to these exact details, so they can no longer be changed.'
                 : depositArrived(draft)
-                  ? 'Money arrived at the deposit address for these exact details, so they can no longer be changed here. To start over instead, Settings → Recover funds returns it.'
+                  ? `Money arrived at the deposit address for these exact details, so they can no longer be changed here. To start over instead, Settings → Recover funds returns it${draft.payment?.funding?.source.kind === 'payment-phrase' ? ' (with the recovery phrase you saved for this payment)' : ''}.`
                   : null}
             </span>
           )}
@@ -561,7 +561,7 @@ function EnterPhrase({ tag, commit, network }: { tag: string; commit: PayProps['
 }
 
 /** While this browser keeps the payment's phrase (until the fee is paid), its words can be shown again, for a user who lost their copy. */
-function ShowPhrase({ draft, network }: { draft: ProposalDraft; network: WizardServices['network'] }) {
+function ShowPhrase({ draft, network, note = 'This browser keeps it until the fee is paid. Keep your own copy: after that, only it finds money that arrives late.' }: { draft: ProposalDraft; network: WizardServices['network']; note?: string }) {
   const [open, setOpen] = useState(false);
   const words = useMemo(() => (open ? phraseWords(draft, network) : null), [open, draft.paymentPhrase?.entropy, network]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!draft.paymentPhrase) return null;
@@ -575,8 +575,39 @@ function ShowPhrase({ draft, network }: { draft: ProposalDraft; network: WizardS
           ))}
         </ol>
       )}
-      <p className="small muted">This browser keeps it until the fee is paid. Keep your own copy: after that, only it finds money that arrives late.</p>
+      <p className="small muted">{note}</p>
     </details>
+  );
+}
+
+/**
+ * After the fee: money this browser knows is still at an address of the payment's phrase (a late payment, or change that had no
+ * ordinary payer to go back to). The phrase is kept for it; this says how much, where, and shows the words.
+ */
+export function PhraseLeftover({ draft, services }: { draft: ProposalDraft; services: WizardServices }) {
+  const left = phraseLeftoverDuffs(draft);
+  const f = draft.payment?.funding;
+  if (!left || !f || !draft.paymentPhrase) return null;
+  const changeAt = f.changeToPayer && !f.deposits.some((x) => x.from) && f.tx && BigInt(f.tx.changeDuffs) > 0n ? f.refundAddress : null;
+  return (
+    <div className="notice-box small" data-testid="p-phrase-leftover">
+      <p>
+        {duffsToDash(left)} {feeUnit(services.network)} from this payment is still waiting
+        {changeAt ? (
+          <>
+            {' '}
+            at <span className="break">{changeAt}</span>
+          </>
+        ) : null}
+        {f.lateDeposits?.length ? (
+          <>
+            {changeAt ? ' and' : ''} at <span className="break">{f.address}</span>
+          </>
+        ) : null}
+        . Settings → Recover funds with the recovery phrase you saved for this payment sends it to your wallet.
+      </p>
+      <ShowPhrase draft={draft} network={services.network} note="This browser keeps it while money is waiting there. Keep your own copy too." />
+    </div>
   );
 }
 

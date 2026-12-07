@@ -96,6 +96,8 @@ test.describe('paying without being locked out by a sign-in switch', () => {
     expect(backupText).toContain('That phrase is not in this file');
     await page.getByTestId('p-demo-pay').click();
     await expect(page.getByTestId('p-submit')).toBeVisible();
+    // the demo payment has no ordinary payer, so its change went to the phrase's own address: Submit says so and keeps the words
+    await expect(page.getByTestId('p-phrase-leftover')).toContainText('Recover funds with the recovery phrase you saved');
     // still the same sign-in, and still its proposal
     await expect(page.getByTestId('session-button')).toContainText(/alice/i);
     expect(errors).toEqual([]);

@@ -237,20 +237,41 @@ export function unlockDraft(d: ProposalDraft): ProposalDraft {
 }
 
 /** Every payment seen at the deposit address, as txid:vout. */
+function withoutPhrase(d: ProposalDraft): ProposalDraft {
+  if (d.paymentPhrase === undefined) return d;
+  const { paymentPhrase: _p, ...rest } = d;
+  return rest;
+}
+
 const depositOutputs = (d: ProposalDraft): Set<string> =>
   new Set([...(d.payment?.funding?.deposits ?? []), ...(d.payment?.funding?.lateDeposits ?? [])].map((o) => `${o.txid}:${o.vout}`));
+
+/**
+ * Money this browser knows is still at an address of the payment's phrase once its fee transaction exists: payments it did not spend,
+ * and change that went to the phrase's fallback address (no ordinary payer to send it back to). Duffs, 0 when none.
+ */
+export function phraseLeftoverDuffs(d: ProposalDraft): bigint {
+  const f = d.payment?.funding;
+  if (f?.source.kind !== 'payment-phrase') return 0n;
+  const late = (f.lateDeposits ?? []).reduce((a, x) => a + BigInt(x.value), 0n);
+  const change = f.tx && f.changeToPayer && !f.deposits.some((x) => x.from) ? BigInt(f.tx.changeDuffs) : 0n;
+  return late + change;
+}
+
+/**
+ * The fee is paid (`txid`): a payment phrase made for it leaves this browser, unless this browser knows money is still at one of its
+ * addresses (phraseLeftoverDuffs), which the Submit step then points out. Otherwise only the user's copy finds money arriving later.
+ */
+export function feePaid(d: ProposalDraft, txid: string, method: DraftPayment['method'] = d.payment?.method ?? 'browser'): ProposalDraft {
+  const paid = { ...d, payment: { ...d.payment, method, txid } };
+  return phraseLeftoverDuffs(paid) > 0n ? paid : withoutPhrase(paid);
+}
 
 /**
  * Why a save of `next` (made from this tab's `cur`) must be refused because the stored copy moved on in another tab or window, or
  * null. The deposit runner's own reset after the network refused its fee transaction (same address, one more rejected txid, its
  * transaction and deposits cleared) is not a stale save.
  */
-/** The fee is paid (`txid`): a payment phrase made for it leaves this browser; from now on only the user's copy finds leftover money. */
-export function feePaid(d: ProposalDraft, txid: string, method: DraftPayment['method'] = d.payment?.method ?? 'browser'): ProposalDraft {
-  const { paymentPhrase: _gone, ...rest } = d;
-  return { ...rest, payment: { ...d.payment, method, txid } };
-}
-
 export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraft, next: ProposalDraft): string | null {
   // every open draft was saved before it opened: gone means discarded elsewhere. A save that records money still goes through.
   if (!stored) return canDiscard(next) ? 'This proposal was discarded in another tab or window.' : null;
@@ -467,12 +488,6 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
 }
 
 /** Which of two copies of the same draft to keep: the one further along (a backup can be older than this browser's copy, or newer). */
-function withoutPhrase(d: ProposalDraft): ProposalDraft {
-  if (d.paymentPhrase === undefined) return d;
-  const { paymentPhrase: _p, ...rest } = d;
-  return rest;
-}
-
 export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft): ProposalDraft {
   if (!local) return withoutPhrase(imported);
   // another owner's copy is never replaced or shown: the import becomes a draft of its own
@@ -486,8 +501,9 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
     if (d === local) return retired.length ? { ...d, retiredDeposits: retired } : d;
     const out = retired.length ? { ...withoutPhrase(d), retiredDeposits: retired } : withoutPhrase(d);
     // the local phrase goes with the kept copy only when that copy's payment is not from another phrase (else it asks for those words)
+    // and never once its fee is paid (feePaid decides what stays then)
     const src = out.payment?.funding?.source;
-    return phrase && (src?.kind !== 'payment-phrase' || src.tag === phrase.tag) ? { ...out, paymentPhrase: phrase } : out;
+    return phrase && !out.payment?.txid && (src?.kind !== 'payment-phrase' || src.tag === phrase.tag) ? { ...out, paymentPhrase: phrase } : out;
   };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return keep(imported);

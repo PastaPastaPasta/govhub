@@ -10,7 +10,7 @@ import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
 import { BackupError, canDiscard, draftOwner, closeHandoff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
-import { PayStep } from '../proposal/PayStep.tsx';
+import { PayStep, PhraseLeftover } from '../proposal/PayStep.tsx';
 import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
 import { openSignIn } from '../ui/SignIn.tsx';
@@ -371,7 +371,7 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       const problem = staleSaveProblem(stored, cur, next);
       if (problem) refuse(problem);
       // a payment phrase another tab saved stays: only a tab that had it may drop it (once the fee is paid)
-      if (stored?.paymentPhrase && !next.paymentPhrase && cur.paymentPhrase?.tag !== stored.paymentPhrase.tag) next.paymentPhrase = stored.paymentPhrase;
+      if (stored?.paymentPhrase && !next.paymentPhrase && !next.payment?.txid && cur.paymentPhrase?.tag !== stored.paymentPhrase.tag) next.paymentPhrase = stored.paymentPhrase;
       // a deposit address another tab showed stays reserved even when this save drops it
       const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
       const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));
@@ -434,6 +434,7 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       {stage === 'edit' && draft.editStep === 1 && <PaymentsStep {...edit} />}
       {stage === 'edit' && draft.editStep === 2 && <ReviewStep {...edit} />}
       {stage === 'pay' && <PayStep draft={draft} commit={commit} services={services} walletSession={walletSession} />}
+      {(stage === 'submit' || stage === 'done') && <PhraseLeftover draft={draft} services={services} />}
       {(stage === 'submit' || stage === 'done') && <SubmitStep draft={draft} commit={commit} services={services} />}
       {stage !== 'edit' && draft.lock && (
         <p className="muted small pw-foot">

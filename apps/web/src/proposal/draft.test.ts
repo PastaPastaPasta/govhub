@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, closeHandoff, draftOpenableBy, feePaid, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, closeHandoff, draftOpenableBy, feePaid, phraseLeftoverDuffs, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -164,6 +164,25 @@ describe("the recovery phrase made for a payment", () => {
     expect(mergeDraft(local, imported).paymentPhrase).toBeUndefined();
     const same = { ...imported, payment: { ...imported.payment!, funding: { ...imported.payment!.funding!, source: { kind: 'payment-phrase' as const, index: 1, tag: phrase.tag } } } };
     expect(mergeDraft(local, same).paymentPhrase).toEqual(phrase);
+  });
+
+  it('stays after the fee only while this browser knows money is waiting at one of its addresses', () => {
+    const base = locked();
+    const tx = { raw: '00', txid: 'ee'.repeat(32), feeDuffs: '200', changeDuffs: '10000000', burnDuffs: '100000000' };
+    const funding = { v: 1 as const, network: 'mainnet' as const, source: { kind: 'payment-phrase' as const, index: 1, tag: phrase.tag }, address: 'Xa', govHashRaw: base.lock!.govHashRaw, refundAddress: 'Xfallback', changeToPayer: true, deposits: [{ txid: 'aa'.repeat(32), vout: 0, value: '110010000', confirmed: true }], state: 'broadcast' as const, tx };
+    const d = { ...base, paymentPhrase: phrase, payment: { method: 'browser' as const, funding } };
+    // change went to the phrase's fallback address (no ordinary payer): kept, and the amount is known
+    expect(phraseLeftoverDuffs(feePaid(d, tx.txid))).toBe(10_000_000n);
+    expect(feePaid(d, tx.txid).paymentPhrase).toEqual(phrase);
+    // change went back to the payer: dropped
+    const toPayer = { ...d, payment: { method: 'browser' as const, funding: { ...funding, deposits: [{ ...funding.deposits[0]!, from: 'Xpayer' }] } } };
+    expect(feePaid(toPayer, tx.txid).paymentPhrase).toBeUndefined();
+    // a payment that came too late: kept
+    const late = { ...toPayer, payment: { method: 'browser' as const, funding: { ...toPayer.payment.funding, lateDeposits: [{ txid: 'bb'.repeat(32), vout: 0, value: '500000' }] } } };
+    expect(phraseLeftoverDuffs(late)).toBe(500_000n);
+    expect(feePaid(late, tx.txid).paymentPhrase).toEqual(phrase);
+    // a restored copy that is already paid never gets this browser's phrase back
+    expect(mergeDraft({ ...base, paymentPhrase: phrase }, feePaid(toPayer, tx.txid)).paymentPhrase).toBeUndefined();
   });
 
   it('leaves this browser once the fee is paid, by either way', () => {
