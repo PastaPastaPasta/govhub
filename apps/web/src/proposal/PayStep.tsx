@@ -587,7 +587,7 @@ function ShowPhrase({ draft, network, note = 'This browser keeps it until the fe
 export function PhraseLeftover({ draft, services }: { draft: ProposalDraft; services: WizardServices }) {
   const left = phraseLeftoverDuffs(draft);
   const f = draft.payment?.funding;
-  if (!left || !f || !draft.paymentPhrase) return null;
+  if (!left || !f) return null;
   const changeAt = f.changeToPayer && !f.deposits.some((x) => x.from) && f.tx && BigInt(f.tx.changeDuffs) > 0n ? f.refundAddress : null;
   return (
     <div className="notice-box small" data-testid="p-phrase-leftover">
@@ -606,7 +606,7 @@ export function PhraseLeftover({ draft, services }: { draft: ProposalDraft; serv
         ) : null}
         . Settings → Recover funds with the recovery phrase you saved for this payment sends it to your wallet.
       </p>
-      <ShowPhrase draft={draft} network={services.network} note="This browser keeps it while money is waiting there. Keep your own copy too." />
+      {draft.paymentPhrase && <ShowPhrase draft={draft} network={services.network} note="This browser keeps it while money is waiting there. Keep your own copy too." />}
     </div>
   );
 }

@@ -181,8 +181,12 @@ describe("the recovery phrase made for a payment", () => {
     const late = { ...toPayer, payment: { method: 'browser' as const, funding: { ...toPayer.payment.funding, lateDeposits: [{ txid: 'bb'.repeat(32), vout: 0, value: '500000' }] } } };
     expect(phraseLeftoverDuffs(late)).toBe(500_000n);
     expect(feePaid(late, tx.txid).paymentPhrase).toEqual(phrase);
-    // a restored copy that is already paid never gets this browser's phrase back
+    // a restored copy that is already paid never gets this browser's phrase back, unless money is known to wait at its addresses
     expect(mergeDraft({ ...base, paymentPhrase: phrase }, feePaid(toPayer, tx.txid)).paymentPhrase).toBeUndefined();
+    const waiting = feePaid(d, tx.txid);
+    const furtherAlong = { ...waiting, paymentPhrase: undefined, submission: { publishedAt: 1 } } as unknown as ProposalDraft;
+    expect(mergeDraft(waiting, furtherAlong).submission).toBeDefined();
+    expect(mergeDraft(waiting, furtherAlong).paymentPhrase).toEqual(phrase);
   });
 
   it('leaves this browser once the fee is paid, by either way', () => {

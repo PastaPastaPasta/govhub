@@ -9,7 +9,7 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canDiscard, draftOwner, closeHandoff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { BackupError, canDiscard, draftOwner, phraseLeftoverDuffs, closeHandoff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
 import { PayStep, PhraseLeftover } from '../proposal/PayStep.tsx';
 import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
@@ -371,7 +371,7 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       const problem = staleSaveProblem(stored, cur, next);
       if (problem) refuse(problem);
       // a payment phrase another tab saved stays: only a tab that had it may drop it (once the fee is paid)
-      if (stored?.paymentPhrase && !next.paymentPhrase && !next.payment?.txid && cur.paymentPhrase?.tag !== stored.paymentPhrase.tag) next.paymentPhrase = stored.paymentPhrase;
+      if (stored?.paymentPhrase && !next.paymentPhrase && (!next.payment?.txid || phraseLeftoverDuffs(next) > 0n) && cur.paymentPhrase?.tag !== stored.paymentPhrase.tag) next.paymentPhrase = stored.paymentPhrase;
       // a deposit address another tab showed stays reserved even when this save drops it
       const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
       const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));

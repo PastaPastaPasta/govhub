@@ -236,13 +236,13 @@ export function unlockDraft(d: ProposalDraft): ProposalDraft {
   return { ...rest, editStep: 2, ...(shown ? { retiredDeposits: [...(d.retiredDeposits ?? []), shown] } : {}) };
 }
 
-/** Every payment seen at the deposit address, as txid:vout. */
 function withoutPhrase(d: ProposalDraft): ProposalDraft {
   if (d.paymentPhrase === undefined) return d;
   const { paymentPhrase: _p, ...rest } = d;
   return rest;
 }
 
+/** Every payment seen at the deposit address, as txid:vout. */
 const depositOutputs = (d: ProposalDraft): Set<string> =>
   new Set([...(d.payment?.funding?.deposits ?? []), ...(d.payment?.funding?.lateDeposits ?? [])].map((o) => `${o.txid}:${o.vout}`));
 
@@ -402,9 +402,10 @@ function feeStatusNote(d: ProposalDraft): string {
     return 'The fee is paid. Once the fee transaction is in a ChainLocked block (usually within a few minutes), run the "submit" command below in Dash Core (Window > Console, or dash-cli). Dash Core holds the proposal until the fee has 6 confirmations (about 15 minutes), then the network makes it live.';
   }
   if (d.payment?.funding?.tx) {
-    return `A fee transaction (${d.payment.funding.tx.txid}) was built and saved, and may already be on the network. DO NOT PAY AGAIN: look the txid up in a block explorer, or resume in govhub with the same sign-in. Once it is in a ChainLocked block, run the "submit" command below.`;
+    return `A fee transaction (${d.payment.funding.tx.txid}) was built and saved, and may already be on the network. DO NOT PAY AGAIN: look the txid up in a block explorer, or resume in govhub with the same sign-in${d.payment.funding.source.kind === 'payment-phrase' ? ' (and the recovery phrase you saved for this payment)' : ''}. Once it is in a ChainLocked block, run the "submit" command below.`;
   }
-  if (d.payment?.funding) return 'A one-time deposit address was shown (below). If you sent money to it, do not pay with Dash Core as well: resume in govhub with the same sign-in.';
+  if (d.payment?.funding)
+    return `A one-time deposit address was shown (below). If you sent money to it, do not pay with Dash Core as well: resume in govhub with the same sign-in${d.payment.funding.source.kind === 'payment-phrase' ? ' and the recovery phrase you saved for this payment' : ''}.`;
   return 'If you have not paid yet, the "prepare" command pays the fee from a Dash Core wallet and prints the collateral txid; put that txid into the "submit" command once that transaction is in a ChainLocked block.';
 }
 
@@ -503,7 +504,8 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
     // the local phrase goes with the kept copy only when that copy's payment is not from another phrase (else it asks for those words)
     // and never once its fee is paid (feePaid decides what stays then)
     const src = out.payment?.funding?.source;
-    return phrase && !out.payment?.txid && (src?.kind !== 'payment-phrase' || src.tag === phrase.tag) ? { ...out, paymentPhrase: phrase } : out;
+    const wanted = !out.payment?.txid || phraseLeftoverDuffs(out) > 0n || phraseLeftoverDuffs(local) > 0n;
+    return phrase && wanted && (src?.kind !== 'payment-phrase' || src.tag === phrase.tag) ? { ...out, paymentPhrase: phrase } : out;
   };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return keep(imported);
