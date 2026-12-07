@@ -93,6 +93,12 @@ export interface ProposalDraft {
   payment?: DraftPayment;
   /** Deposit addresses shown for an earlier lock (before going back to Review): never handed out again, a wallet may still pay them. */
   retiredDeposits?: string[];
+  /**
+   * A recovery phrase govhub made for paying this proposal, for a sign-in without a phrase of its own (a Dash wallet's): its BIP39
+   * entropy (hex), its tag (paymentPhraseTag), and when the user confirmed they saved it. The deposit key comes from it. It is not an
+   * identity and never signs in. Kept in this browser with the proposal, never in the backup file.
+   */
+  paymentPhrase?: { entropy: string; tag: string; savedAt?: number };
   submission?: DraftSubmission;
 }
 
@@ -230,9 +236,36 @@ export function unlockDraft(d: ProposalDraft): ProposalDraft {
   return { ...rest, editStep: 2, ...(shown ? { retiredDeposits: [...(d.retiredDeposits ?? []), shown] } : {}) };
 }
 
+function withoutPhrase(d: ProposalDraft): ProposalDraft {
+  if (d.paymentPhrase === undefined) return d;
+  const { paymentPhrase: _p, ...rest } = d;
+  return rest;
+}
+
 /** Every payment seen at the deposit address, as txid:vout. */
 const depositOutputs = (d: ProposalDraft): Set<string> =>
   new Set([...(d.payment?.funding?.deposits ?? []), ...(d.payment?.funding?.lateDeposits ?? [])].map((o) => `${o.txid}:${o.vout}`));
+
+/**
+ * Money this browser knows is still at an address of the payment's phrase once its fee transaction exists: payments it did not spend,
+ * and change that went to the phrase's fallback address (no ordinary payer to send it back to). Duffs, 0 when none.
+ */
+export function phraseLeftoverDuffs(d: ProposalDraft): bigint {
+  const f = d.payment?.funding;
+  if (f?.source.kind !== 'payment-phrase') return 0n;
+  const late = (f.lateDeposits ?? []).reduce((a, x) => a + BigInt(x.value), 0n);
+  const change = f.tx && f.changeToPayer && !f.deposits.some((x) => x.from) ? BigInt(f.tx.changeDuffs) : 0n;
+  return late + change;
+}
+
+/**
+ * The fee is paid (`txid`): a payment phrase made for it leaves this browser, unless this browser knows money is still at one of its
+ * addresses (phraseLeftoverDuffs), which the Submit step then points out. Otherwise only the user's copy finds money arriving later.
+ */
+export function feePaid(d: ProposalDraft, txid: string, method: DraftPayment['method'] = d.payment?.method ?? 'browser'): ProposalDraft {
+  const paid = { ...d, payment: { ...d.payment, method, txid } };
+  return phraseLeftoverDuffs(paid) > 0n ? paid : withoutPhrase(paid);
+}
 
 /**
  * Why a save of `next` (made from this tab's `cur`) must be refused because the stored copy moved on in another tab or window, or
@@ -244,6 +277,10 @@ export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraf
   if (!stored) return canDiscard(next) ? 'This proposal was discarded in another tab or window.' : null;
   if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
   if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
+  // two tabs never each keep their own payment phrase: one another tab saved since this one loaded stays (its words may be what the
+  // user wrote down); a tab that holds the stored one may replace it (one that cannot be read, or the one a payment needs)
+  const sp = stored.paymentPhrase;
+  if (sp && next.paymentPhrase && sp.tag !== next.paymentPhrase.tag && cur.paymentPhrase?.tag !== sp.tag) return "This proposal's payment was set up in another tab or window.";
   const sf = stored.payment?.funding;
   const nf = next.payment?.funding;
   const reset = !!sf && !!nf && nf.address === sf.address && (nf.rejected?.length ?? 0) > (sf.rejected?.length ?? 0);
@@ -365,9 +402,10 @@ function feeStatusNote(d: ProposalDraft): string {
     return 'The fee is paid. Once the fee transaction is in a ChainLocked block (usually within a few minutes), run the "submit" command below in Dash Core (Window > Console, or dash-cli). Dash Core holds the proposal until the fee has 6 confirmations (about 15 minutes), then the network makes it live.';
   }
   if (d.payment?.funding?.tx) {
-    return `A fee transaction (${d.payment.funding.tx.txid}) was built and saved, and may already be on the network. DO NOT PAY AGAIN: look the txid up in a block explorer, or resume in govhub with the same sign-in. Once it is in a ChainLocked block, run the "submit" command below.`;
+    return `A fee transaction (${d.payment.funding.tx.txid}) was built and saved, and may already be on the network. DO NOT PAY AGAIN: look the txid up in a block explorer, or resume in govhub with the same sign-in${d.payment.funding.source.kind === 'payment-phrase' ? ' (and the recovery phrase you saved for this payment)' : ''}. Once it is in a ChainLocked block, run the "submit" command below.`;
   }
-  if (d.payment?.funding) return 'A one-time deposit address was shown (below). If you sent money to it, do not pay with Dash Core as well: resume in govhub with the same sign-in.';
+  if (d.payment?.funding)
+    return `A one-time deposit address was shown (below). If you sent money to it, do not pay with Dash Core as well: resume in govhub with the same sign-in${d.payment.funding.source.kind === 'payment-phrase' ? ' and the recovery phrase you saved for this payment' : ''}.`;
   return 'If you have not paid yet, the "prepare" command pays the fee from a Dash Core wallet and prints the collateral txid; put that txid into the "submit" command once that transaction is in a ChainLocked block.';
 }
 
@@ -385,7 +423,9 @@ export function backupFile(d: ProposalDraft): { name: string; text: string } {
       feeStatusNote(d),
       ...(f
         ? [
-            `A browser payment uses the one-time deposit address ${f.address}, derived from your ${f.source.kind === 'seed' ? 'recovery phrase' : 'signed-in identity key'} (${f.source.kind === 'seed' ? `path ${proposalDepositPath(d.network, f.source.index)}` : `govhub key derivation, index ${f.source.index}, identity ${f.source.identityId}`}). Sign in the same way to resume; Settings > Recover funds finds and returns money left there.`,
+            f.source.kind === 'payment-phrase'
+              ? `A browser payment uses the one-time deposit address ${f.address}, derived from the recovery phrase you saved for this payment (path ${proposalDepositPath(d.network, f.source.index)}). That phrase is not in this file. To resume in another browser, restore this file and enter the phrase on Pay the fee; Settings > Recover funds with that phrase finds and returns money left there.`
+              : `A browser payment uses the one-time deposit address ${f.address}, derived from your ${f.source.kind === 'seed' ? 'recovery phrase' : 'signed-in identity key'} (${f.source.kind === 'seed' ? `path ${proposalDepositPath(d.network, f.source.index)}` : `govhub key derivation, index ${f.source.index}, identity ${f.source.identityId}`}). Sign in the same way to resume; Settings > Recover funds finds and returns money left there.`,
           ]
         : []),
       'Never change the time or the data: the fee commits to their hash, and a changed proposal needs a new fee.',
@@ -395,7 +435,8 @@ export function backupFile(d: ProposalDraft): { name: string; text: string } {
     collateralTxid: collateralTxid(d) ?? null,
     feePaid: d.payment?.txid ? true : d.payment?.funding?.tx ? 'built and saved; may be on the network' : false,
     commands: cmd,
-    draft: d,
+    // the payment's recovery phrase stays out: this file is meant to be shared and kept anywhere
+    draft: { ...d, paymentPhrase: undefined },
   };
   const slug = (d.lock?.name ?? d.inputs.name ?? 'proposal').replace(/[^-_a-zA-Z0-9]/g, '').slice(0, 40) || 'proposal';
   return { name: `govhub-proposal-${slug}-${d.lock ? d.lock.govHash.slice(0, 8) : d.id.slice(0, 8)}${collateralTxid(d) ? '-paid' : ''}.json`, text: JSON.stringify(body, null, 2) + '\n' };
@@ -417,8 +458,10 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
   }
   if (!o || o.format !== BACKUP_FORMAT) throw new BackupError('This is not a govhub proposal backup file.');
   if (o.version !== 1) throw new BackupError(`This backup is version ${String(o.version)}; this govhub reads version 1.`);
-  const d = o.draft as ProposalDraft;
-  if (!isDraft(d)) throw new BackupError('The backup file is damaged (the proposal draft is missing or malformed).');
+  const raw = o.draft as ProposalDraft;
+  if (!isDraft(raw)) throw new BackupError('The backup file is damaged (the proposal draft is missing or malformed).');
+  // a payment phrase never comes from a file: one planted there would make a deposit address whose key its author holds
+  const { paymentPhrase: _planted, ...d } = raw;
   if (d.network !== network) throw new BackupError(`This backup is for Dash ${d.network}; govhub is set to ${network}. Switch the network profile in Settings, then restore it.`);
   if (d.lock) {
     const l = d.lock;
@@ -447,13 +490,23 @@ export function readBackup(text: string, network: CoreNetwork): ProposalDraft {
 
 /** Which of two copies of the same draft to keep: the one further along (a backup can be older than this browser's copy, or newer). */
 export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft): ProposalDraft {
-  if (!local) return imported;
+  if (!local) return withoutPhrase(imported);
   // another owner's copy is never replaced or shown: the import becomes a draft of its own
-  if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...imported, id: newDraft(imported.network).id };
-  if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...imported, id: newDraft(imported.network).id };
+  if (draftOwner(local) !== undefined && draftOwner(local) !== draftOwner(imported)) return { ...withoutPhrase(imported), id: newDraft(imported.network).id };
+  if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...withoutPhrase(imported), id: newDraft(imported.network).id };
   // a deposit address shown before going back to Review stays reserved, whichever copy is kept
   const retired = [...new Set([...(local.retiredDeposits ?? []), ...(imported.retiredDeposits ?? [])])];
-  const keep = (d: ProposalDraft): ProposalDraft => (retired.length ? { ...d, retiredDeposits: retired } : d);
+  // the payment's recovery phrase lives only in this browser (never in a backup): an imported copy keeps the local one
+  const phrase = local.paymentPhrase;
+  const keep = (d: ProposalDraft): ProposalDraft => {
+    if (d === local) return retired.length ? { ...d, retiredDeposits: retired } : d;
+    const out = retired.length ? { ...withoutPhrase(d), retiredDeposits: retired } : withoutPhrase(d);
+    // the local phrase goes with the kept copy only when that copy's payment is not from another phrase (else it asks for those words)
+    // and never once its fee is paid (feePaid decides what stays then)
+    const src = out.payment?.funding?.source;
+    const wanted = !out.payment?.txid || phraseLeftoverDuffs(out) > 0n || phraseLeftoverDuffs(local) > 0n;
+    return phrase && wanted && (src?.kind !== 'payment-phrase' || src.tag === phrase.tag) ? { ...out, paymentPhrase: phrase } : out;
+  };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return keep(imported);
   if (rank(imported) < rank(local)) return keep(local);

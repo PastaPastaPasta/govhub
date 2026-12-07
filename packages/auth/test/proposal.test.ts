@@ -3,11 +3,12 @@
 // collateral saved before its broadcast, resume without a second collateral, refused inputs).
 import { parseTx, type Dapi, type WatchHandlers } from '@govhub/dapi';
 import { checkCollateralTx, collateralScript, decodeAddress, duffsToDash, encodeAddress, GOVERNANCE_PROPOSAL_FEE_DUFFS, governanceObjectHash, p2pkhAddress } from '@govhub/verify';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { describe, expect, it } from 'vitest';
 import { bytesToHex, hash160, hexToBytes } from '../src/bytes.ts';
 import { addressOf, publicKeyOf } from '../src/keys.ts';
 import {
-  collateralFeeDuffs, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, pickCollateralInputs, proposalDepositKey, proposalDepositKeys, proposalDepositPath, runCollateralFunding,
+  collateralFeeDuffs, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, payerAddress, paymentPhraseTag, pickCollateralInputs, proposalDepositKey, proposalDepositKeys, proposalDepositPath, runCollateralFunding,
   sessionProposalDepositKey, type CollateralFundingRecord, type CollateralFundingView,
 } from '../src/proposal.ts';
 import { SeedWallet } from '../src/seed.ts';
@@ -46,6 +47,19 @@ describe('deposit key derivation', () => {
     expect(() => sessionProposalDepositKey(new Uint8Array(32), IDENTITY, 0)).toThrow(/Sign in again/);
     expect(proposalDepositKey({ kind: 'session', index: 0, identityId: IDENTITY }, { sessionKey: sk }, 'testnet').privateKey).toEqual(a.privateKey);
     expect(() => proposalDepositKey({ kind: 'session', index: 0, identityId: IDENTITY }, {}, 'testnet')).toThrow(/signed-in key/);
+  });
+
+  it("payment phrase: a phrase made for one payment, at the seed path; only that phrase (by its tag) derives it", () => {
+    const w = SeedWallet.fromPhrase(PHRASE, 'testnet');
+    const tag = paymentPhraseTag(w);
+    expect(tag).toMatch(/^[0-9a-f]{40}$/);
+    const k = proposalDepositKey({ kind: 'payment-phrase', index: 3, tag }, { paymentPhrase: w }, 'testnet');
+    expect(k.publicKey).toEqual(w.derive("m/9'/1'/100'/0'/3").publicKey);
+    // the Recover tool scans the same address from that phrase (it is the seed path)
+    expect(k.publicKey).toEqual(proposalDepositKey({ kind: 'seed', index: 3 }, { wallet: w }, 'testnet').publicKey);
+    const other = SeedWallet.fromPhrase('legal winner thank year wave sausage worth useful legal winner thank yellow', 'testnet');
+    expect(() => proposalDepositKey({ kind: 'payment-phrase', index: 3, tag }, { paymentPhrase: other }, 'testnet')).toThrow(/Recover funds/);
+    expect(() => proposalDepositKey({ kind: 'payment-phrase', index: 3, tag }, { wallet: w }, 'testnet')).toThrow(/Recover funds/);
   });
 
   it('scanner list: public data only, one entry per index', () => {
@@ -215,6 +229,33 @@ describe('runCollateralFunding', () => {
     // public data only
     expect(JSON.stringify(s.saved)).not.toContain(bytesToHex(s.key.privateKey));
     expect(s.f.events.at(-1)).toBe('cancel');
+  });
+
+  it('change back to the payer: the address that paid gets the change, else the refund address', async () => {
+    const s = setup();
+    s.record.changeToPayer = true;
+    const run = runCollateralFunding({ dapi: s.f.dapi, network: 'testnet', key: s.key, record: s.record, save: s.save, onUpdate: (v) => s.views.push(v) });
+    await until(() => s.views.length > 0);
+    s.f.pay(110_000_000n, s.h160);
+    await run;
+    const rec = s.saved.at(-1)!;
+    const payerAddr = addressOf(publicKeyOf(payer), 'testnet');
+    expect(rec.deposits[0]!.from).toBe(payerAddr);
+    const tx = parseTx(hexToBytes(rec.tx!.raw));
+    expect(p2pkhAddress(tx.outputs[1]!.script.slice(3, 23), 'testnet')).toBe(payerAddr);
+    // a payment whose first input is not a P2PKH spend has no known payer: the refund address gets it
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([0x00, 0x14, ...new Uint8Array(20)]) }] }, 'testnet')).toBeNull();
+    expect(payerAddress({ inputs: [] }, 'testnet')).toBeNull();
+    const sig = new Uint8Array(71).fill(0x30);
+    // an uncompressed key: its legacy address
+    const unc = secp256k1.getPublicKey(payer, false);
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([71, ...sig, 65, ...unc]) }] }, 'testnet')).toBe(addressOf(unc, 'testnet'));
+    // P2SH multisig (OP_0 <sig> <sig> <redeem script>) and P2PK (<sig> alone): no payer, the refund address gets the change
+    const redeem = new Uint8Array(71).fill(0x52);
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([0x00, 71, ...sig, 71, ...sig, 0x4c, 71, ...redeem]) }] }, 'testnet')).toBeNull();
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([71, ...sig]) }] }, 'testnet')).toBeNull();
+    // a 33-byte second push that is not a key
+    expect(payerAddress({ inputs: [{ script: new Uint8Array([71, ...sig, 33, ...new Uint8Array(33).fill(0x05)]) }] }, 'testnet')).toBeNull();
   });
 
   it('a payment of exactly 1 DASH is short: nothing is built, and the QR code asks for the rest', async () => {

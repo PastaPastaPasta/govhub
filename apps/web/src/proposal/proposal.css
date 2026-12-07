@@ -181,6 +181,7 @@
 }
 .pw-field input,
 .pw-field select,
+.pw-field textarea,
 .pw-inline input,
 .pw-backup-text textarea {
   font: inherit;
@@ -193,6 +194,7 @@
   min-inline-size: 0;
 }
 .pw-field input:focus-visible,
+.pw-field textarea:focus-visible,
 .pw-field select:focus-visible,
 .pw-inline input:focus-visible {
   outline: 2px solid var(--accent);
@@ -523,10 +525,28 @@
 .pw-choice-note .form-actions {
   margin: var(--s-2) 0 0;
 }
-.pw-handoff {
-  margin: var(--s-2) 0 0;
-}
-.pw-handoff p {
-  margin: var(--s-1) 0 0;
-}
 
+.pw-phrase h4,
+.pw-phrase > p {
+  margin: 0;
+}
+.pw-words {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--s-1) var(--s-3);
+  margin: 0;
+  padding: var(--s-3);
+  list-style-position: inside;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.pw-phrase-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.pw-phrase-check .pw-field {
+  flex: 1 1 10rem;
+}

@@ -9,8 +9,8 @@ import { useAuth } from '../auth/context.tsx';
 import { formatDateTime, shortHash } from '../lib/format.ts';
 import { superblockPhrase } from '../lib/governance.ts';
 import { CostSummary, DetailsStep, PaymentsStep, ReviewStep, usePlan, type EditProps } from '../proposal/EditSteps.tsx';
-import { BackupError, canDiscard, canHandOff, draftOwner, closeHandoff, handOff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
-import { PayStep } from '../proposal/PayStep.tsx';
+import { BackupError, canDiscard, draftOwner, phraseLeftoverDuffs, closeHandoff, takeHandoff, draftOpenableBy, draftStage, draftVisibleTo, feeUnit, paymentTotalText, draftStore, mergeDraft, newDraft, readBackup, staleSaveProblem, type DraftInputs, type ProposalDraft } from '../proposal/draft.ts';
+import { PayStep, PhraseLeftover } from '../proposal/PayStep.tsx';
 import { demoServices, demoWalletSim, liveServices, type WizardServices } from '../proposal/services.ts';
 import { SubmitStep } from '../proposal/SubmitStep.tsx';
 import { openSignIn } from '../ui/SignIn.tsx';
@@ -69,8 +69,8 @@ export function NewProposalPage() {
         <h1>Create a proposal</h1>
         <p className="notice-box">This proposal in progress belongs to another sign-in. Sign in with the identity that started it to continue it.</p>
         <p className="small" data-testid="p-not-yours-help">
-          Started it with another sign-in of yours, such as your Dash wallet? Sign in that way again and open it. On its Pay the fee step you can pay with Dash
-          Core right there, or continue with a recovery phrase (or a different sign-in), which moves the proposal to the sign-in you use next.
+          Started it with another sign-in of yours, such as your Dash wallet? Sign in that way again and open it: every sign-in can pay the fee and submit the
+          proposal.
         </p>
         <p className="small">
           <Link to="/create">← Your proposals in progress</Link>
@@ -320,7 +320,10 @@ function DraftItem({ draft: d, onOpen, onDiscard }: { draft: ProposalDraft; onOp
         >
           <p id={textId}>
             Discard “{name}”? It is deleted from this browser and can't be brought back here{d.backup ? ', though the backup file you saved still restores it' : ''}.
-            {d.payment?.funding && ' If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does).'}
+            {d.payment?.funding &&
+              (d.payment.funding.source.kind === 'payment-phrase'
+                ? " If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does, with the recovery phrase you saved for it)."
+                : ' If you sent money to its payment address, keep it instead: this is how the page finds the payment (Settings → Recover funds also does).')}
             {method === 'core' && ' If you already ran the gobject prepare command, the fee is paid: keep it instead, to submit the proposal.'}
           </p>
           {error && (
@@ -367,6 +370,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       };
       const problem = staleSaveProblem(stored, cur, next);
       if (problem) refuse(problem);
+      // a payment phrase another tab saved stays: only a tab that had it may drop it (once the fee is paid)
+      if (stored?.paymentPhrase && !next.paymentPhrase && (!next.payment?.txid || phraseLeftoverDuffs(next) > 0n) && cur.paymentPhrase?.tag !== stored.paymentPhrase.tag) next.paymentPhrase = stored.paymentPhrase;
       // a deposit address another tab showed stays reserved even when this save drops it
       const keep = new Set([...(next.retiredDeposits ?? []), ...(next.payment?.funding ? [next.payment.funding.address] : [])]);
       const dropped = [stored?.payment?.funding?.address, ...(stored?.retiredDeposits ?? [])].filter((a): a is string => !!a && !keep.has(a));
@@ -387,26 +392,9 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
   );
   const plan = usePlan(draft);
   const stage = draftStage(draft);
-  // the payment's deposit keys derive from the signed-in phrase or key; a wallet sign-in's key is temporary, so it could not get the
-  // money back later
+  // a Dash wallet sign-in's key is temporary: paying by QR code uses a recovery phrase made for the payment instead (PayStep)
   const auth = useAuth();
   const walletSession = services.demo ? !!session && demoWalletSim() : auth.session?.source === 'wallet';
-  /** Continue with a different sign-in: the next identity to sign in here takes this draft over; nothing of this one is kept. */
-  const handOffNow = () => {
-    // another tab may have shown a deposit address since this one last saved
-    const stored = store.load(ref.current.id);
-    if (!canHandOff(ref.current) || (stored && !canHandOff(stored))) {
-      setSaveError('A payment for this proposal has started, so it stays with this sign-in. Reload the page to see it.');
-      return;
-    }
-    try {
-      commit((d) => handOff(d, owner));
-    } catch {
-      return; // the save was refused or failed, and commit says why
-    }
-    auth.signOut();
-    openSignIn();
-  };
   const step = stage === 'edit' ? draft.editStep : stage === 'pay' ? 3 : 4;
   // each step starts at the top of the page
   useEffect(() => {
@@ -445,7 +433,8 @@ function Wizard({ initial, owner, services, onChange }: { initial: ProposalDraft
       {stage === 'edit' && draft.editStep === 0 && <DetailsStep {...edit} />}
       {stage === 'edit' && draft.editStep === 1 && <PaymentsStep {...edit} />}
       {stage === 'edit' && draft.editStep === 2 && <ReviewStep {...edit} />}
-      {stage === 'pay' && <PayStep draft={draft} commit={commit} services={services} walletSession={walletSession} onHandOff={handOffNow} />}
+      {stage === 'pay' && <PayStep draft={draft} commit={commit} services={services} walletSession={walletSession} />}
+      {(stage === 'submit' || stage === 'done') && <PhraseLeftover draft={draft} services={services} />}
       {(stage === 'submit' || stage === 'done') && <SubmitStep draft={draft} commit={commit} services={services} />}
       {stage !== 'edit' && draft.lock && (
         <p className="muted small pw-foot">

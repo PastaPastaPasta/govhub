@@ -167,7 +167,7 @@ export function RecoverFunds() {
               </label>
             )}
             <label className="check">
-              <input type="radio" name="recover-source" checked={source === 'phrase'} onChange={() => setSource('phrase')} /> A recovery phrase
+              <input type="radio" name="recover-source" checked={source === 'phrase'} onChange={() => setSource('phrase')} /> A recovery phrase (also one saved for paying a proposal fee)
             </label>
             <label className="check">
               <input type="radio" name="recover-source" checked={source === 'key'} onChange={() => setSource('key')} /> A private key I signed in with (top-ups paid

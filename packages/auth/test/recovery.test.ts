@@ -13,7 +13,7 @@ import {
 import { legacyRegistrationFundingPath, registrationFundingPath, SeedWallet, topUpFundingPath } from '../src/seed.ts';
 import { makeSession } from '../src/signin.ts';
 import { buildAssetLock, buildPayment, buildProposalCollateral, identityIdFromOutpoint, p2pkhScript } from '../src/tx.ts';
-import { proposalDepositKey, proposalFeeFamily, sessionProposalDepositKey } from '../src/proposal.ts';
+import { paymentPhraseTag, proposalDepositKey, proposalDepositPath, proposalFeeFamily, sessionProposalDepositKey } from '../src/proposal.ts';
 import { sessionTopUpKey } from '../src/funding.ts';
 import { FakePlatform } from './fake-platform.ts';
 
@@ -572,5 +572,17 @@ describe('use on Platform', () => {
     expect(o.create).toBeNull();
     expect(o.topUp).toBe('any');
     expect(o.notes.join(' ')).toMatch(/#0 of this phrase already exists/);
+  });
+});
+
+describe('a recovery phrase made for one proposal payment', () => {
+  it('Recover funds finds money at its deposit address and at its fallback change address, with no identity behind it', async () => {
+    const w = SeedWallet.fromPhrase('legal winner thank year wave sausage worth useful legal winner thank yellow', NET);
+    const tag = paymentPhraseTag(w);
+    const dep = proposalDepositKey({ kind: 'payment-phrase', index: 7, tag }, { paymentPhrase: w }, NET);
+    const change = w.derive(proposalDepositPath(NET, 20));
+    const r = await scanForFunds({ secret: { wallet: w }, dapi: fakeDapi({ blocks: [[pay(dep.publicKey, 2_000_000n)], [pay(change.publicKey, 30_000_000n)]] }), platform: new FakePlatform(NET), fromHeight: BASE });
+    expect(r.identities).toEqual([]);
+    expect(r.items.map((i) => `${i.family}:${i.index}`).sort()).toEqual(['proposal-fee:20', 'proposal-fee:7']);
   });
 });

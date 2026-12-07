@@ -21,6 +21,7 @@
 //   outputs to each address: `proposalFeeFamily` is that scan for the Recover tool (recovery.ts DEFAULT_KEY_FAMILIES). The deposit key only ever pays the collateral; whatever is left goes to the refund
 //   address in the same transaction, so funds stay at a deposit address only when a payment arrived and no collateral was made from it.
 import { classifyScript, type Dapi, type Watcher } from '@govhub/dapi';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { decodeAddress, duffsToDash, GOVERNANCE_PROPOSAL_FEE_DUFFS, isCollateralChangeAddress } from '@govhub/verify';
@@ -67,14 +68,34 @@ export function sessionProposalDepositKey(sessionKey: Uint8Array, identityId: st
   throw new Error('no valid deposit key');
 }
 
-/** How a deposit key is derived: what a record keeps (public) so the same key can be derived again after a reload or on another device. */
-export type DepositKeySource = { kind: 'seed'; index: number } | { kind: 'session'; index: number; identityId: string };
+/**
+ * How a deposit key is derived: what a record keeps (public) so the same key can be derived again after a reload or on another device.
+ * 'payment-phrase': from a recovery phrase made for this one payment (a sign-in without a phrase of its own, such as a Dash wallet's), at
+ * the same path as 'seed'; `tag` tells that phrase apart (paymentPhraseTag).
+ */
+export type DepositKeySource = { kind: 'seed'; index: number } | { kind: 'session'; index: number; identityId: string } | { kind: 'payment-phrase'; index: number; tag: string };
+
+/** Public fingerprint of a payment phrase: hash160 of its key at `m/9'/coin'/100'/1'`, which pays nothing. */
+export function paymentPhraseTag(wallet: SeedWallet): string {
+  const k = wallet.derive(`m/9'/${coinType(wallet.network)}'/${GOVHUB_DIP9_FEATURE}'/1'`);
+  try {
+    return bytesToHex(hash160(k.publicKey));
+  } finally {
+    wipe(k.privateKey);
+  }
+}
 
 /**
  * THE derivation (one function for the wizard and for recovery scanners): the deposit key for `source` from the user's seed (kind
  * 'seed') or signed-in private key (kind 'session'). The caller wipes `privateKey`.
  */
-export function proposalDepositKey(source: DepositKeySource, secret: { wallet?: SeedWallet | null; sessionKey?: Uint8Array | null }, network: Network): DepositKey {
+export function proposalDepositKey(source: DepositKeySource, secret: { wallet?: SeedWallet | null; sessionKey?: Uint8Array | null; paymentPhrase?: SeedWallet | null }, network: Network): DepositKey {
+  if (source.kind === 'payment-phrase') {
+    const w = secret.paymentPhrase;
+    if (!w || paymentPhraseTag(w) !== source.tag) throw new Error("This deposit address belongs to the recovery phrase saved for this payment: enter it in Settings > Recover funds.");
+    if (w.network !== network) throw new Error(`network mismatch: phrase ${w.network}, proposal ${network}`);
+    return w.derive(proposalDepositPath(network, source.index));
+  }
   if (source.kind === 'seed') {
     if (!secret.wallet) throw new Error('This deposit address belongs to a recovery phrase: sign in with that phrase.');
     if (secret.wallet.network !== network) throw new Error(`network mismatch: seed ${secret.wallet.network}, proposal ${network}`);
@@ -113,6 +134,26 @@ export interface CollateralDeposit {
   value: string;
   /** IS-locked or merkle-proven in a block: only these are spent. */
   confirmed: boolean;
+  /** The address that paid it, when its first input is an ordinary P2PKH spend (where change can go back to). */
+  from?: string;
+}
+
+/** The address a transaction's first input spends from, when it is a P2PKH spend (`<sig> <pubkey>`); otherwise null. */
+export function payerAddress(tx: { inputs: ReadonlyArray<{ script: Uint8Array }> }, network: Network): string | null {
+  const s = tx.inputs[0]?.script;
+  if (!s || s.length < 2) return null;
+  const sigLen = s[0]!;
+  if (sigLen < 9 || sigLen > 73 || s.length < 1 + sigLen + 1) return null;
+  const keyLen = s[1 + sigLen]!;
+  if ((keyLen !== 33 && keyLen !== 65) || s.length !== 2 + sigLen + keyLen) return null;
+  const pub = s.subarray(2 + sigLen);
+  if ((keyLen === 33 && pub[0] !== 2 && pub[0] !== 3) || (keyLen === 65 && pub[0] !== 4)) return null;
+  try {
+    secp256k1.Point.fromHex(bytesToHex(pub)); // a real key, not a redeem script that happens to look like one
+    return addressOf(pub, network);
+  } catch {
+    return null;
+  }
 }
 
 export type CollateralFundingState = 'awaiting-deposit' | 'building' | 'broadcast';
@@ -126,8 +167,10 @@ export interface CollateralFundingRecord {
   address: string;
   /** Raw-order gov hash (the OP_RETURN bytes), hex. */
   govHashRaw: string;
-  /** P2PKH address the change goes to. */
+  /** P2PKH address the change goes to (with `changeToPayer`: only when the payer's address is not known). */
   refundAddress: string;
+  /** Send the change back to the address that paid (the first payer among the payments the fee transaction spends, largest first), when known. */
+  changeToPayer?: boolean;
   watchFromHeight?: number;
   deposits: CollateralDeposit[];
   /** Payments that arrived after the collateral was built: they stay at the deposit address (the same key controls them). */
@@ -229,10 +272,20 @@ export interface CollateralFundingOptions {
 }
 
 /** A fresh record for a deposit key: no payments yet. */
-export function newCollateralFunding(o: { network: Network; source: DepositKeySource; key: DepositKey; govHashRaw: string; refundAddress: string }): CollateralFundingRecord {
+export function newCollateralFunding(o: { network: Network; source: DepositKeySource; key: DepositKey; govHashRaw: string; refundAddress: string; changeToPayer?: boolean }): CollateralFundingRecord {
   if (!isCollateralChangeAddress(o.refundAddress, o.network)) throw new CollateralFundingError('The refund address must be an ordinary (P2PKH) Dash address of this network: Core refuses a collateral with any other kind of output.');
   if (!/^[0-9a-f]{64}$/.test(o.govHashRaw)) throw new CollateralFundingError('bad governance hash');
-  return { v: 1, network: o.network, source: o.source, address: addressOf(o.key.publicKey, o.network), govHashRaw: o.govHashRaw, refundAddress: o.refundAddress, deposits: [], state: 'awaiting-deposit' };
+  return {
+    v: 1,
+    network: o.network,
+    source: o.source,
+    address: addressOf(o.key.publicKey, o.network),
+    govHashRaw: o.govHashRaw,
+    refundAddress: o.refundAddress,
+    ...(o.changeToPayer ? { changeToPayer: true } : {}),
+    deposits: [],
+    state: 'awaiting-deposit',
+  };
 }
 
 /**
@@ -309,7 +362,8 @@ export async function runCollateralFunding(o: CollateralFundingOptions): Promise
               update(`a payment arrived after the collateral was made (${tx.txid.slice(0, 12)}…); it stays at the deposit address`);
               return;
             }
-            for (const d of fresh) rec.deposits.push({ ...d, confirmed: locked.has(d.txid) });
+            const from = payerAddress(tx, network);
+            for (const d of fresh) rec.deposits.push({ ...d, confirmed: locked.has(d.txid), ...(from ? { from } : {}) });
             update(`payment ${tx.txid.slice(0, 12)}… seen; waiting for InstantSend or a block`);
             wake();
           },
@@ -347,7 +401,11 @@ export async function runCollateralFunding(o: CollateralFundingOptions): Promise
         rec.state = 'building';
         const inputs = pickCollateralInputs(rec.deposits)!;
         const utxos: Utxo[] = inputs.map((d) => ({ txid: d.txid, vout: d.vout, value: BigInt(d.value) }));
-        const built = buildProposalCollateral({ utxos, key: key.privateKey, govHashRaw: hexToBytes(rec.govHashRaw), changeScript: p2pkhScript(refund.hash160) });
+        // change back to the payer when asked and known (the first payer among the spent payments, largest first), else to the refund address
+        const payer = rec.changeToPayer ? inputs.find((d) => d.from)?.from : undefined;
+        const back = (payer && decodeAddress(payer, network)) || refund;
+        if (back.type !== 'p2pkh') throw new CollateralFundingError('the change address must be a P2PKH address');
+        const built = buildProposalCollateral({ utxos, key: key.privateKey, govHashRaw: hexToBytes(rec.govHashRaw), changeScript: p2pkhScript(back.hash160) });
         const left = rec.deposits.filter((d) => !inputs.some(same(d))).map(({ txid, vout, value }) => ({ txid, vout, value }));
         if (left.length) (rec.lateDeposits ??= []).push(...left);
         rec.deposits = inputs;
