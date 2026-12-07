@@ -4,7 +4,7 @@ import { useRouteTitle } from '../app/title.ts';
 import { duffsToDash } from '@govhub/verify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Link } from '../ui/Link.tsx';
+import { keptSearch, Link } from '../ui/Link.tsx';
 import { useApp } from '../app/context.tsx';
 import { useForum } from '../app/forum.tsx';
 import { useAuth } from '../auth/context.tsx';
@@ -58,10 +58,10 @@ export function NewProposalPage() {
     // saved, or not this sign-in's to show as its own (the hand-off expired or was taken since this render): show what storage has now
     if (next || !draftVisibleTo(draft, me) || closeHandoff(draft, me)) setNonce((n) => n + 1);
   }, [me, draft, store, network]);
-  /** Opens a draft, keeping the rest of the query (the network, profile and demo mode). */
+  /** Opens a draft with the page's network, profile and demo mode, as main's opening replaces the rest of the query (a demo `?walletsim=` included). */
   const openDraft = (d: string) =>
     setParams((p) => {
-      const n = new URLSearchParams(p);
+      const n = new URLSearchParams(keptSearch(`?${p}`));
       n.set('d', d);
       return n;
     });
