@@ -11,6 +11,8 @@ html { font-size: 16px; }
 /* Discard on a proposal in progress: as tall as its row, and its hover warns (the shell's button height and ink hover would win otherwise) */
 .pw-discard.dh-btn { height: auto; align-self: stretch; }
 .pw-discard.dh-btn:hover { color: var(--dh-bad); }
+/* the ways to pay start at the top: next to a taller card (the wallet sign-in's note) a choice's text doesn't float to the middle */
+.pw-choices .choice { align-content: start; }
 
 /* ---- landing: payout, then budget ---------------------------------------------------------------------------- */
 .main:has(> .gov-hero) { padding-block-start: var(--dh-5); }
