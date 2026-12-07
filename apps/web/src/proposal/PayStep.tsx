@@ -15,7 +15,7 @@ import { errText } from '../lib/format.ts';
 import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { CopyButton } from '../ui/vote/common.tsx';
-import { backupFile, backupMilestone, canUnlock, type DraftPayment, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
+import { backupFile, backupMilestone, canUnlock, feePaid, type DraftPayment, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
 import { demoDepositKey, demoDepositSource, type CollateralCheck, type WizardServices } from './services.ts';
 
 export interface PayProps {
@@ -368,7 +368,13 @@ function useDepositSigner(services: WizardServices, phrase: { entropy?: string; 
         return k;
       };
       const fresh = (index: number): DepositKeySource => ({ kind: 'payment-phrase', index, tag: t });
-      return { key, fresh, refund, refundLabel: 'an address of the recovery phrase you saved for this payment', phrase: true as const };
+      /** Several derivations from one opening of the phrase (each opening is a PBKDF2 run). */
+      const batch = <T,>(f: (k: (src: DepositKeySource) => DepositKey) => T): T => {
+        const r = withPaymentPhrase(entropy, network, (w) => ({ v: f((src) => proposalDepositKey(src, { paymentPhrase: w }, network)) }), t);
+        if (!r) throw new Error('The recovery phrase for this payment is not in this browser.');
+        return r.v;
+      };
+      return { key, fresh, batch, refund, refundLabel: 'an address of the recovery phrase you saved for this payment', phrase: true as const };
     }
     if (services.demo) {
       const id = forumSession?.identityId;
@@ -462,7 +468,8 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
           <p className="small">
             Your Dash wallet sign-in can't keep the key for the one-time payment address, so govhub made these 12 words just for this payment. They are not an
             account and never sign in. Write them down or download them: if your payment doesn't end up paying the fee (for example, this browser's data is cleared
-            first), Settings → Recover funds with these words returns it. govhub also keeps them in this browser until the fee is paid.
+            first), Settings → Recover funds with these words returns it. govhub also keeps them in this browser until the fee is paid; after that, only
+            your copy finds money that arrives late.
           </p>
           <ol className="pw-words" data-testid="p-phrase-words">
             {words.map((x, n) => (
@@ -476,7 +483,7 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
           </div>
           <div className="form-actions">
             <button type="button" className="btn btn-primary" onClick={() => setChecking(true)} data-testid="p-phrase-next">
-              I wrote them down
+              I saved them
             </button>
           </div>
         </>
@@ -553,6 +560,26 @@ function EnterPhrase({ tag, commit, network }: { tag: string; commit: PayProps['
   );
 }
 
+/** While this browser keeps the payment's phrase (until the fee is paid), its words can be shown again, for a user who lost their copy. */
+function ShowPhrase({ draft, network }: { draft: ProposalDraft; network: WizardServices['network'] }) {
+  const [open, setOpen] = useState(false);
+  const words = useMemo(() => (open ? phraseWords(draft, network) : null), [open, draft.paymentPhrase?.entropy, network]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!draft.paymentPhrase) return null;
+  return (
+    <details className="pw-details" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} data-testid="p-phrase-show-again">
+      <summary>Show the recovery phrase for this payment</summary>
+      {words && (
+        <ol className="pw-words" data-testid="p-phrase-again-words">
+          {words.map((x, n) => (
+            <li key={n}>{x}</li>
+          ))}
+        </ol>
+      )}
+      <p className="small muted">This browser keeps it until the fee is paid. Keep your own copy: after that, only it finds money that arrives late.</p>
+    </details>
+  );
+}
+
 /** Where a payment's change goes: the address that paid (when asked and known), else its refund address. */
 const changeAddressOf = (f: NonNullable<DraftPayment['funding']>): string => (f.changeToPayer ? (f.deposits.find((d) => d.from)?.from ?? f.refundAddress) : f.refundAddress);
 
@@ -561,7 +588,10 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
   // a Dash wallet sign-in, or a payment started with a phrase made for it, pays from that phrase
   const usesPhrase = funding ? funding.source.kind === 'payment-phrase' : walletSession;
   const phraseTag = funding?.source.kind === 'payment-phrase' ? funding.source.tag : draft.paymentPhrase?.tag;
-  const phraseOk = !!phraseTag && draft.paymentPhrase?.tag === phraseTag && !!phraseWords(draft, services.network);
+  const phraseOk = useMemo(
+    () => !!phraseTag && draft.paymentPhrase?.tag === phraseTag && !!phraseWords(draft, services.network),
+    [phraseTag, draft.paymentPhrase?.entropy, draft.paymentPhrase?.tag, services.network], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const signer = useDepositSigner(services, usesPhrase ? { entropy: phraseOk ? draft.paymentPhrase?.entropy : undefined, tag: phraseTag } : null);
   const [refund, setRefund] = useState('');
   const [view, setView] = useState<CollateralFundingView | null>(null);
@@ -618,14 +648,7 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
       })
       .then(({ txid }) => {
         if (ac.signal.aborted) return;
-        commitRef.current((d) => {
-          const f = d.payment?.funding;
-          // the fee is paid: the phrase made for it leaves this browser unless money may still sit at one of its addresses (change to
-          // its fallback address, or a payment that came too late); the user keeps their copy for Settings > Recover funds
-          const leftover = !!f && ((f.changeToPayer && !f.deposits.some((x) => x.from) && BigInt(f.tx?.changeDuffs ?? '0') > 0n) || !!f.lateDeposits?.length);
-          const done = { ...d, payment: { ...d.payment!, txid } };
-          return f?.source.kind === 'payment-phrase' && !leftover ? { ...done, paymentPhrase: undefined } : done;
-        });
+        commitRef.current((d) => feePaid(d, txid));
       })
       .catch((e) => {
         if (ac.signal.aborted) return;
@@ -660,8 +683,10 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
   if (funding && keyMismatch) {
     return (
       <p className="error" data-testid="p-pay-wrong-key">
-        This payment was started with another sign-in (deposit address {funding.address}). Sign in with the same {funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it,
-        or find the money with Settings → Recover funds.
+        This payment was started with another sign-in (deposit address {funding.address}).{' '}
+        {funding.source.kind === 'payment-phrase'
+          ? 'Settings → Recover funds with the recovery phrase you saved for this payment finds the money.'
+          : `Sign in with the same ${funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it, or find the money with Settings → Recover funds.`}
       </p>
     );
   }
@@ -674,18 +699,23 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
       setError(null);
       try {
         const store = draftStore(localStorage);
-        const addressAt = (i: number) => {
-          const k = signer.key(signer.fresh(i));
-          try {
-            return addressOf(k.publicKey, network);
-          } finally {
-            wipe(k.privateKey);
-          }
-        };
-        // a payment phrase's fallback change address is never handed out as its deposit address
-        const index = nextDepositIndex(store.list(network), addressAt, 20, Math.random, 'phrase' in signer ? [...store.reserved(), signer.refund] : store.reserved());
-        const depositSource = signer.fresh(index);
-        const k = signer.key(depositSource);
+        type Batch = <T>(f: (k: (src: DepositKeySource) => DepositKey) => T) => T;
+        const direct: Batch = (f) => f(signer.key);
+        const batch: Batch = ('batch' in signer && signer.batch) || direct;
+        const { depositSource, k } = batch((keyOf) => {
+          const addressAt = (i: number) => {
+            const x = keyOf(signer.fresh(i));
+            try {
+              return addressOf(x.publicKey, network);
+            } finally {
+              wipe(x.privateKey);
+            }
+          };
+          // a payment phrase's fallback change address is never handed out as its deposit address
+          const index = nextDepositIndex(store.list(network), addressAt, 20, Math.random, 'phrase' in signer ? [...store.reserved(), signer.refund] : store.reserved());
+          const src = signer.fresh(index);
+          return { depositSource: src, k: keyOf(src) };
+        });
         try {
           const rec = newCollateralFunding({ network, source: depositSource, key: k, govHashRaw: draft.lock!.govHashRaw, refundAddress: toPayer ? signer.refund : value.trim(), changeToPayer: toPayer });
           commit((d) => ({ ...d, payment: { method: 'browser', funding: rec } }));
@@ -827,7 +857,10 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
       )}
       {view && view.lateDuffs > 0n && (
         <p className="notice-box small">
-          {fmt(view.lateDuffs)} arrived after the fee transaction was made and is still at {view.address}. Your sign-in controls it: Settings → Recover funds finds it and sends it back.
+          {fmt(view.lateDuffs)} arrived after the fee transaction was made and is still at {view.address}.{' '}
+          {f.source.kind === 'payment-phrase'
+            ? 'Settings → Recover funds with the recovery phrase you saved for this payment finds it and sends it back.'
+            : 'Your sign-in controls it: Settings → Recover funds finds it and sends it back.'}
         </p>
       )}
       {error && (
@@ -858,6 +891,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
           </div>
         </div>
       )}
+      {f.source.kind === 'payment-phrase' && <ShowPhrase draft={draft} network={services.network} />}
       <details className="pw-details">
         <summary>Details</summary>
         <p className="small muted">
@@ -890,7 +924,7 @@ function CorePay({ draft, commit, services }: PayProps) {
     try {
       const r = await services.checkCollateral(lock, clean);
       setResult(r);
-      if (r.state === 'mempool' || r.state === 'mined') commit((d) => ({ ...d, payment: { method: 'core', txid: clean } }));
+      if (r.state === 'mempool' || r.state === 'mined') commit((d) => feePaid({ ...d, payment: undefined }, clean, 'core'));
     } catch (e) {
       setResult({ state: 'error', confirmations: 0, basis: 'reported', final: false, message: errText(e) });
     } finally {

@@ -2,7 +2,7 @@
 // altered, damaged or is for the other network is refused with a reason.
 import { checkNewProposal, lockProposal } from '@govhub/verify';
 import { describe, expect, it } from 'vitest';
-import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, closeHandoff, draftOpenableBy, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
+import { backupFile, BackupError, backupMilestone, canDiscard, canHandOff, canUnlock, closeHandoff, draftOpenableBy, feePaid, handOff, HANDOFF_MS, takeHandoff, coreCommands, draftOwner, draftStage, draftVisibleTo, unlockDraft, draftStore, mergeDraft, newDraft, nextDepositIndex, payNowProblem, readBackup, staleSaveProblem, type DraftLock, type ProposalDraft } from './draft.ts';
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -148,6 +148,31 @@ describe("the recovery phrase made for a payment", () => {
     const d = { ...locked(), paymentPhrase: phrase };
     expect(staleSaveProblem(d, { ...d, paymentPhrase: undefined }, { ...d, paymentPhrase: { entropy: '11'.repeat(16), tag: 'ef'.repeat(20) } })).toMatch(/payment was set up in another tab/);
     expect(staleSaveProblem(d, d, { ...d, paymentPhrase: { ...phrase, savedAt: 2 } })).toBeNull();
+    // the tab that holds the stored phrase may replace it (one that cannot be read, or the one a restored payment needs)
+    expect(staleSaveProblem(d, d, { ...d, paymentPhrase: { entropy: '22'.repeat(16), tag: '12'.repeat(20) } })).toBeNull();
+  });
+
+  it("a restored copy whose payment is from another phrase does not get this browser's phrase: it asks for those words", () => {
+    const base = locked();
+    const local = { ...base, paymentPhrase: phrase };
+    const imported: ProposalDraft = {
+      ...base,
+      payment: { method: 'browser', funding: { v: 1, network: 'mainnet', source: { kind: 'payment-phrase', index: 1, tag: '77'.repeat(20) }, address: 'Xa', govHashRaw: base.lock!.govHashRaw, refundAddress: 'Xr', deposits: [], state: 'broadcast', tx: { raw: '00', txid: 'ee'.repeat(32), feeDuffs: '1', changeDuffs: '0', burnDuffs: '100000000' } } },
+    };
+    // the imported copy wins (it holds the fee transaction)
+    expect(mergeDraft(local, imported).payment?.funding?.tx).toBeDefined();
+    expect(mergeDraft(local, imported).paymentPhrase).toBeUndefined();
+    const same = { ...imported, payment: { ...imported.payment!, funding: { ...imported.payment!.funding!, source: { kind: 'payment-phrase' as const, index: 1, tag: phrase.tag } } } };
+    expect(mergeDraft(local, same).paymentPhrase).toEqual(phrase);
+  });
+
+  it('leaves this browser once the fee is paid, by either way', () => {
+    const d = { ...locked(), paymentPhrase: phrase, payment: { method: 'browser' as const } };
+    const paid = feePaid(d, 'ab'.repeat(32));
+    expect(paid.paymentPhrase).toBeUndefined();
+    expect(paid.payment).toEqual({ method: 'browser', txid: 'ab'.repeat(32) });
+    expect(feePaid({ ...d, payment: undefined }, 'cd'.repeat(32), 'core')).toMatchObject({ payment: { method: 'core', txid: 'cd'.repeat(32) } });
+    expect('paymentPhrase' in feePaid(d, 'ab'.repeat(32))).toBe(false);
   });
 });
 

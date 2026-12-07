@@ -84,6 +84,9 @@ test.describe('paying without being locked out by a sign-in switch', () => {
     await expect(page.getByTestId('p-refund-payer')).toContainText('goes back to the address you pay from');
     await page.getByTestId('p-pay-start').click();
     await expect(page.getByTestId('p-deposit-address')).toBeVisible();
+    // until the fee is paid, the words can be shown again
+    await page.getByTestId('p-phrase-show-again').locator('summary').click();
+    await expect(page.getByTestId('p-phrase-again-words').locator('li')).toHaveText(words);
     // the proposal backup never holds the phrase
     const backup = page.waitForEvent('download');
     await page.getByTestId('p-backup-download').click();

@@ -21,6 +21,7 @@
 //   outputs to each address: `proposalFeeFamily` is that scan for the Recover tool (recovery.ts DEFAULT_KEY_FAMILIES). The deposit key only ever pays the collateral; whatever is left goes to the refund
 //   address in the same transaction, so funds stay at a deposit address only when a payment arrived and no collateral was made from it.
 import { classifyScript, type Dapi, type Watcher } from '@govhub/dapi';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { decodeAddress, duffsToDash, GOVERNANCE_PROPOSAL_FEE_DUFFS, isCollateralChangeAddress } from '@govhub/verify';
@@ -148,6 +149,7 @@ export function payerAddress(tx: { inputs: ReadonlyArray<{ script: Uint8Array }>
   const pub = s.subarray(2 + sigLen);
   if ((keyLen === 33 && pub[0] !== 2 && pub[0] !== 3) || (keyLen === 65 && pub[0] !== 4)) return null;
   try {
+    secp256k1.Point.fromHex(bytesToHex(pub)); // a real key, not a redeem script that happens to look like one
     return addressOf(pub, network);
   } catch {
     return null;

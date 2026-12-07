@@ -245,13 +245,21 @@ const depositOutputs = (d: ProposalDraft): Set<string> =>
  * null. The deposit runner's own reset after the network refused its fee transaction (same address, one more rejected txid, its
  * transaction and deposits cleared) is not a stale save.
  */
+/** The fee is paid (`txid`): a payment phrase made for it leaves this browser; from now on only the user's copy finds leftover money. */
+export function feePaid(d: ProposalDraft, txid: string, method: DraftPayment['method'] = d.payment?.method ?? 'browser'): ProposalDraft {
+  const { paymentPhrase: _gone, ...rest } = d;
+  return { ...rest, payment: { ...d.payment, method, txid } };
+}
+
 export function staleSaveProblem(stored: ProposalDraft | null, cur: ProposalDraft, next: ProposalDraft): string | null {
   // every open draft was saved before it opened: gone means discarded elsewhere. A save that records money still goes through.
   if (!stored) return canDiscard(next) ? 'This proposal was discarded in another tab or window.' : null;
   if (stored.owner && stored.owner !== next.owner) return 'This proposal belongs to another sign-in.';
   if (stored.lock?.govHash !== cur.lock?.govHash) return 'This proposal was changed in another tab or window.';
-  // two tabs never each keep their own payment phrase: the one saved first stays (its words may be what the user wrote down)
-  if (stored.paymentPhrase && next.paymentPhrase && stored.paymentPhrase.tag !== next.paymentPhrase.tag) return "This proposal's payment was set up in another tab or window.";
+  // two tabs never each keep their own payment phrase: one another tab saved since this one loaded stays (its words may be what the
+  // user wrote down); a tab that holds the stored one may replace it (one that cannot be read, or the one a payment needs)
+  const sp = stored.paymentPhrase;
+  if (sp && next.paymentPhrase && sp.tag !== next.paymentPhrase.tag && cur.paymentPhrase?.tag !== sp.tag) return "This proposal's payment was set up in another tab or window.";
   const sf = stored.payment?.funding;
   const nf = next.payment?.funding;
   const reset = !!sf && !!nf && nf.address === sf.address && (nf.rejected?.length ?? 0) > (sf.rejected?.length ?? 0);
@@ -477,7 +485,9 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
   const keep = (d: ProposalDraft): ProposalDraft => {
     if (d === local) return retired.length ? { ...d, retiredDeposits: retired } : d;
     const out = retired.length ? { ...withoutPhrase(d), retiredDeposits: retired } : withoutPhrase(d);
-    return phrase ? { ...out, paymentPhrase: phrase } : out;
+    // the local phrase goes with the kept copy only when that copy's payment is not from another phrase (else it asks for those words)
+    const src = out.payment?.funding?.source;
+    return phrase && (src?.kind !== 'payment-phrase' || src.tag === phrase.tag) ? { ...out, paymentPhrase: phrase } : out;
   };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return keep(imported);
