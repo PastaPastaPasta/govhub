@@ -435,15 +435,15 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
   const ok = a.trim().toLowerCase() === words[i] && b.trim().toLowerCase() === words[j];
   const download = () => {
     const text = [
-      `govhub: recovery phrase for paying the fee of proposal "${draft.lock?.name ?? ''}" (${network}).`,
+      `Dash Governance: recovery phrase for paying the fee of proposal "${draft.lock?.name ?? ''}" (${network}).`,
       '',
       words.join(' '),
       '',
       'This phrase is not an account and never signs in. The one-time payment address for this proposal fee comes from it, and so does',
-      'the address any change goes to when govhub cannot tell which address paid.',
+      'the address any change goes to when Governance cannot tell which address paid.',
       'If money sent to those addresses was not used for the fee (for example, the browser data was cleared before the fee was paid),',
-      'open govhub > Settings > Recover funds, choose "A recovery phrase", and enter these words to send it to your wallet.',
-      'Dash wallets that restore these words do not show those addresses: use govhub\'s Recover funds.',
+      'open Governance (gov.dashhq.org) > Settings > Recover funds, choose "A recovery phrase", and enter these words to send it to your wallet.',
+      'Dash wallets that restore these words do not show those addresses: use Governance\'s Recover funds.',
       'Keep it private: anyone with these words can take money still waiting at those addresses.',
     ].join('\n');
     const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
@@ -466,9 +466,9 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
       {!checking ? (
         <>
           <p className="small">
-            Your Dash wallet sign-in can't keep the key for the one-time payment address, so govhub made these 12 words just for this payment. They are not an
+            Your Dash wallet sign-in can't keep the key for the one-time payment address, so Governance made these 12 words just for this payment. They are not an
             account and never sign in. Write them down or download them: if your payment doesn't end up paying the fee (for example, this browser's data is cleared
-            first), Settings → Recover funds with these words returns it. govhub also keeps them in this browser until the fee is paid; after that, only
+            first), Settings → Recover funds with these words returns it. Governance also keeps them in this browser until the fee is paid; after that, only
             your copy finds money that arrives late.
           </p>
           <ol className="pw-words" data-testid="p-phrase-words">
@@ -477,12 +477,12 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
             ))}
           </ol>
           <div className="form-actions">
-            <button type="button" className="btn btn-s" onClick={download} data-testid="p-phrase-download">
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={download} data-testid="p-phrase-download">
               Download the words
             </button>
           </div>
           <div className="form-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setChecking(true)} data-testid="p-phrase-next">
+            <button type="button" className="btn dh-btn btn-primary dh-btn--primary" onClick={() => setChecking(true)} data-testid="p-phrase-next">
               I saved them
             </button>
           </div>
@@ -492,20 +492,20 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
           <p className="small">To check you saved them, enter two of the words from your copy.</p>
           <div className="pw-phrase-check">
             <div className="pw-field">
-              <label htmlFor="p-phrase-a">Word {i + 1}</label>
-              <input id="p-phrase-a" value={a} onChange={(e) => setA(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-a" />
+              <label className="dh-field__label" htmlFor="p-phrase-a">Word {i + 1}</label>
+              <input className="dh-input" id="p-phrase-a" value={a} onChange={(e) => setA(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-a" />
             </div>
             <div className="pw-field">
-              <label htmlFor="p-phrase-b">Word {j + 1}</label>
-              <input id="p-phrase-b" value={b} onChange={(e) => setB(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-b" />
+              <label className="dh-field__label" htmlFor="p-phrase-b">Word {j + 1}</label>
+              <input className="dh-input" id="p-phrase-b" value={b} onChange={(e) => setB(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-b" />
             </div>
           </div>
           {error && <p className="error small">{error}</p>}
           <div className="form-actions">
-            <button type="button" className="btn btn-primary" disabled={!ok} onClick={confirm} data-testid="p-phrase-saved">
+            <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={!ok} onClick={confirm} data-testid="p-phrase-saved">
               Continue
             </button>
-            <button type="button" className="btn btn-s btn-quiet" onClick={() => setChecking(false)} data-testid="p-phrase-show">
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => setChecking(false)} data-testid="p-phrase-show">
               Show the words again
             </button>
           </div>
@@ -547,12 +547,12 @@ function EnterPhrase({ tag, commit, network }: { tag: string; commit: PayProps['
     <div className="pw-form" data-testid="p-phrase-enter">
       <p className="small">This payment was made with the recovery phrase you saved for it. Enter those words to continue it in this browser.</p>
       <div className="pw-field">
-        <label htmlFor="p-phrase-input">Recovery phrase saved for this payment</label>
-        <textarea id="p-phrase-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-input" />
+        <label className="dh-field__label" htmlFor="p-phrase-input">Recovery phrase saved for this payment</label>
+        <textarea className="dh-textarea" id="p-phrase-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-input" />
       </div>
       {error && <p className="error small">{error}</p>}
       <div className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={submit} data-testid="p-phrase-continue">
+        <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={!text.trim()} onClick={submit} data-testid="p-phrase-continue">
           Continue
         </button>
       </div>
@@ -590,7 +590,7 @@ export function PhraseLeftover({ draft, services }: { draft: ProposalDraft; serv
   if (!left || !f) return null;
   const changeAt = f.changeToPayer && !f.deposits.some((x) => x.from) && f.tx && BigInt(f.tx.changeDuffs) > 0n ? f.refundAddress : null;
   return (
-    <div className="notice-box small" data-testid="p-phrase-leftover">
+    <div className="notice-box dh-notice dh-notice--info small" data-testid="p-phrase-leftover">
       <p>
         {duffsToDash(left)} {feeUnit(services.network)} from this payment is still waiting
         {changeAt ? (
@@ -865,7 +865,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
           <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
           <p className="muted small pw-change-note" data-testid="p-change-note">
             {f.changeToPayer && !f.tx ? (
-              <>Any extra goes back to the address you pay from (if govhub can't tell which: <span className="break">{f.refundAddress}</span>).</>
+              <>Any extra goes back to the address you pay from (if Governance can't tell which: <span className="break">{f.refundAddress}</span>).</>
             ) : (
               <>
                 Any extra comes back to: <span className="break">{changeAddressOf(f)}</span>
