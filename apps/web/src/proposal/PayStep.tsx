@@ -2,7 +2,8 @@
 // one of two ways to pay: from any wallet through a one-time deposit address this browser watches (path b), or with Dash Core's own
 // `gobject prepare` (path a), whose txid the browser then checks over DAPI.
 import {
-  addressOf, coinType, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, proposalDepositKey, proposalDepositPath, publicKeyOf, wipe, type CollateralFundingView, type DepositKey, type DepositKeySource,
+  addressOf, bytesToHex, coinType, hexToBytes, MIN_COLLATERAL_DEPOSIT_DUFFS, newCollateralFunding, paymentPhraseTag, proposalDepositKey, proposalDepositPath, publicKeyOf, randomBytes, SeedWallet, wipe,
+  type CollateralFundingView, type DepositKey, type DepositKeySource,
 } from '@govhub/auth';
 import { duffsToDash, GOV_CHAIN_PARAMS, GOVERNANCE_PROPOSAL_FEE_DUFFS, gobjectPrepareCommand, isCollateralChangeAddress } from '@govhub/verify';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,15 +15,16 @@ import { errText } from '../lib/format.ts';
 import { isStaleChunkError, reloadNow, STALE_TEXT } from '../lib/staleChunk.ts';
 import { openSignIn } from '../ui/SignIn.tsx';
 import { CopyButton } from '../ui/vote/common.tsx';
-import { backupFile, backupMilestone, canHandOff, canUnlock, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
+import { backupFile, backupMilestone, canUnlock, collateralTxid, depositArrived, draftStore, feeUnit, nextDepositIndex, payNowProblem, unlockDraft, type BackupMilestone, type ProposalDraft } from './draft.ts';
 import { demoDepositKey, demoDepositSource, type CollateralCheck, type WizardServices } from './services.ts';
 
 export interface PayProps {
   draft: ProposalDraft;
-  /** Signed in with a Dash wallet (App Connect): its key is temporary, so a one-time deposit address derived from it could be lost. */
+  /**
+   * Signed in with a Dash wallet (App Connect): its key is temporary, so paying by QR code uses a recovery phrase govhub makes for this
+   * payment (the user saves it first) instead of the sign-in's key.
+   */
   walletSession?: boolean;
-  /** Continue with a different sign-in (the draft moves with the user). */
-  onHandOff?(): void;
   /** Saves synchronously and throws when it could not (nothing is paid then). */
   commit(f: (d: ProposalDraft) => ProposalDraft): ProposalDraft;
   services: WizardServices;
@@ -84,11 +86,10 @@ export function BackupBox({ draft, commit, compact = false }: Pick<PayProps, 'dr
   );
 }
 
-export function PayStep({ draft, commit, services, walletSession = false, onHandOff }: PayProps) {
+export function PayStep({ draft, commit, services, walletSession = false }: PayProps) {
   const { gov, source } = useApp();
   const ready = !!draft.backup;
-  // a wallet sign-in cannot pay through a deposit address (see walletSession); only a started one would show, and none can start
-  const method = walletSession && draft.payment?.method === 'browser' && !draft.payment.funding ? undefined : draft.payment?.method;
+  const method = draft.payment?.method;
   const problem = payNowProblem(draft.lock!, gov.height.data?.value ?? null, source.now(), GOV_CHAIN_PARAMS[services.network].maturityWindow);
   // only before a way to pay is under way: once a deposit address is shown, or Dash Core's `gobject prepare` may have run, money may
   // already have moved, and the txid must stay enterable
@@ -122,46 +123,20 @@ export function PayStep({ draft, commit, services, walletSession = false, onHand
         {ready && blocked && <RelayDown reason={blocked} recheck={recheck} checking={gate.checking} override={() => setOverride(true)} />}
         {ready && !blocked && !method && (
           <div className="pw-choices">
-            {walletSession ? (
-              <div className="choice pw-choice-note" data-testid="p-pay-wallet-session">
-                <b>From any Dash wallet</b>
-                <span className="small">
-                  Paying by QR code needs a sign-in with a recovery phrase or key: the one-time payment address comes from it, so the money can always be recovered,
-                  and your Dash wallet sign-in only holds a temporary key. Continue with a recovery phrase (or create one); this proposal moves with you.
-                </span>
-                {canHandOff(draft) ? (
-                  <span className="form-actions">
-                    <button type="button" className="btn btn-s" onClick={onHandOff} data-testid="p-pay-handoff">
-                      Continue with a recovery phrase
-                    </button>
-                  </span>
-                ) : (
-                  <span className="small" data-testid="p-pay-handoff-closed">
-                    A payment address was already shown for this proposal: sign in with the recovery phrase or key you started that payment with to continue it.
-                  </span>
-                )}
-              </div>
-            ) : (
-              <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>
-                <b>From any Dash wallet</b>
-                <span className="small muted">Scan a QR code with DashPay, Dash Core or any wallet. This page builds the fee transaction and sends what is left back to you.</span>
-              </button>
-            )}
+            <button type="button" className="choice" data-testid="p-pay-browser" onClick={() => commit((d) => ({ ...d, payment: { method: 'browser' } }))}>
+              <b>From any Dash wallet</b>
+              <span className="small muted">
+                Scan a QR code with DashPay, Dash Core or any wallet. This page builds the fee transaction and sends what is left back to you.
+                {walletSession && ' First you save a recovery phrase for this payment.'}
+              </span>
+            </button>
             <button type="button" className="choice" data-testid="p-pay-core" onClick={() => commit((d) => ({ ...d, payment: { method: 'core' } }))}>
               <b>With Dash Core</b>
               <span className="small muted">Run one command in Dash Core's console with a funded wallet, then paste the transaction id here.</span>
             </button>
           </div>
         )}
-        {ready && !blocked && !method && !walletSession && onHandOff && canHandOff(draft) && (
-          <div className="pw-handoff">
-            <button type="button" className="btn btn-s btn-quiet" onClick={onHandOff} data-testid="p-pay-handoff">
-              Continue with a different sign-in
-            </button>
-            <p className="small muted">This proposal moves with you to the next sign-in here.</p>
-          </div>
-        )}
-        {ready && !blocked && method === 'browser' && <BrowserPay draft={draft} commit={commit} services={services} />}
+        {ready && !blocked && method === 'browser' && <BrowserPay draft={draft} commit={commit} services={services} walletSession={walletSession} />}
         {ready && !blocked && method === 'core' && <CorePay draft={draft} commit={commit} services={services} />}
         {ready && !blocked && method && !draft.payment?.funding && <ChangeMethod core={method === 'core'} clear={() => commit((d) => ({ ...d, payment: undefined }))} />}
       </section>
@@ -328,14 +303,58 @@ function FeeExplainer({ unit }: { unit: string }) {
   );
 }
 
-/** The deposit key for this draft from whoever is signed in (seed, pasted key, or the demo), and its default refund address. */
-function useDepositSigner(services: WizardServices) {
+/** A new recovery phrase for one payment: 12 words (BIP39, 128 bits). Only its entropy and tag are kept, with the proposal. */
+function newPaymentPhrase(network: WizardServices['network']): { entropy: string; tag: string } {
+  const e = randomBytes(16);
+  const w = SeedWallet.fromEntropy(e, network);
+  try {
+    return { entropy: bytesToHex(e), tag: paymentPhraseTag(w) };
+  } finally {
+    w.wipe();
+    wipe(e);
+  }
+}
+
+/** The payment phrase kept with this draft, as a wallet (wiped when it changes or the view goes away). */
+function usePaymentPhrase(draft: ProposalDraft, network: WizardServices['network']): SeedWallet | null {
+  const entropy = draft.paymentPhrase?.entropy;
+  const w = useMemo(() => {
+    if (!entropy) return null;
+    try {
+      return SeedWallet.fromEntropy(hexToBytes(entropy), network);
+    } catch {
+      return null;
+    }
+  }, [entropy, network]);
+  useEffect(() => () => w?.wipe(), [w]);
+  return w;
+}
+
+/** Index of the phrase's fallback change address (when the payer's address is not known): within a recovery scan's reach, never a deposit. */
+const PHRASE_CHANGE_INDEX = 20;
+
+/**
+ * The deposit key for this draft, and its default refund address: from the payment's own recovery phrase (`phrase`: a Dash wallet
+ * sign-in, or a payment started that way), else from whoever is signed in (seed, pasted key, or the demo).
+ */
+function useDepositSigner(services: WizardServices, phrase: { wallet: SeedWallet | null; tag?: string } | null) {
   const { session: forumSession } = useForum();
   const auth = useAuth();
   const { source } = useApp();
   const network = services.network;
   const s = auth.session;
   return useMemo(() => {
+    if (phrase) {
+      const w = phrase.wallet;
+      const tag = phrase.tag;
+      if (!w || !tag) return { error: 'phrase' as const };
+      const key = (src: DepositKeySource): DepositKey => proposalDepositKey(src, { paymentPhrase: w, wallet: s?.wallet ?? null, sessionKey: s && !s.ended ? s.privateKey : null }, network);
+      const fresh = (index: number): DepositKeySource => ({ kind: 'payment-phrase', index, tag });
+      const k = w.derive(proposalDepositPath(network, PHRASE_CHANGE_INDEX));
+      const refund = addressOf(k.publicKey, network);
+      wipe(k.privateKey);
+      return { key, fresh, refund, refundLabel: 'an address of the recovery phrase you saved for this payment', phrase: true as const };
+    }
     if (services.demo) {
       const id = forumSession?.identityId;
       if (!id) return { error: 'sign-in' as const };
@@ -360,12 +379,151 @@ function useDepositSigner(services: WizardServices) {
       refundLabel = 'the address of the key you signed in with (import that key into a wallet to spend it). That key is public on Dash Platform, so this ties the payment to your identity on chain; enter another address to avoid that';
     }
     return { key, fresh, refund, refundLabel };
-  }, [services.demo, forumSession?.identityId, s, network, source.registry.platformNetwork]);
+  }, [services.demo, forumSession?.identityId, s, network, source.registry.platformNetwork, phrase?.wallet, phrase?.tag]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-function BrowserPay({ draft, commit, services }: PayProps) {
-  const signer = useDepositSigner(services);
+/** The two words a user types back to show they saved the phrase: fixed per phrase (from its tag), never the same one. */
+function checkWords(tag: string): [number, number] {
+  const i = parseInt(tag.slice(0, 2), 16) % 12;
+  return [i, (i + 1 + (parseInt(tag.slice(2, 4), 16) % 11)) % 12];
+}
+
+/** Before any deposit address: the payment's recovery phrase, which the user saves (writes down or downloads) and confirms. */
+function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit'> & { network: WizardServices['network'] }) {
+  const p = draft.paymentPhrase;
+  const w = usePaymentPhrase(draft, network);
+  const [a, setA] = useState('');
+  const [b, setB] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (p) return;
+    try {
+      commit((d) => (d.paymentPhrase ? d : { ...d, paymentPhrase: newPaymentPhrase(network) }));
+    } catch (e) {
+      setError(errText(e));
+    }
+  }, [p, commit, network]);
+  const words = useMemo(() => (w ? w.phrase().split(' ') : []), [w]);
+  if (!p || !words.length) return error ? <p className="error">{error}</p> : null;
+  const [i, j] = checkWords(p.tag);
+  const ok = a.trim().toLowerCase() === words[i] && b.trim().toLowerCase() === words[j];
+  const download = () => {
+    const text = [
+      `govhub: recovery phrase for paying the fee of proposal "${draft.lock?.name ?? ''}" (${network}).`,
+      '',
+      words.join(' '),
+      '',
+      'This phrase is not an account and never signs in. The one-time payment address for this proposal fee comes from it.',
+      'If money sent to that address is not used for the fee (for example, this browser\'s data was cleared before the fee was paid),',
+      'open govhub > Settings > Recover funds, choose "A recovery phrase", and enter these words to send it to your wallet.',
+      'Keep it private: anyone with these words can take money still waiting at that address.',
+    ].join('\n');
+    const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `govhub-payment-phrase-${(draft.lock?.name ?? 'proposal').replace(/[^-_a-zA-Z0-9]/g, '').slice(0, 40) || 'proposal'}.txt`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const confirm = () => {
+    try {
+      commit((d) => ({ ...d, paymentPhrase: { ...d.paymentPhrase!, savedAt: Date.now() } }));
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+  return (
+    <div className="pw-form pw-phrase" data-testid="p-phrase">
+      <h4>Save a recovery phrase for this payment</h4>
+      <p className="small">
+        Your Dash wallet sign-in can't keep the key for the one-time payment address, so govhub made these 12 words just for this payment. They are not an account
+        and never sign in. Write them down or download them: if the fee is not paid with money you send (for example, this browser's data is cleared first),
+        Settings → Recover funds with these words returns it.
+      </p>
+      <ol className="pw-words" data-testid="p-phrase-words">
+        {words.map((x, n) => (
+          <li key={n}>{x}</li>
+        ))}
+      </ol>
+      <div className="form-actions">
+        <button type="button" className="btn btn-s" onClick={download} data-testid="p-phrase-download">
+          Download the words
+        </button>
+      </div>
+      <p className="small">To check you saved them, enter two of the words.</p>
+      <div className="pw-phrase-check">
+        <div className="pw-field">
+          <label htmlFor="p-phrase-a">Word {i + 1}</label>
+          <input id="p-phrase-a" value={a} onChange={(e) => setA(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-a" />
+        </div>
+        <div className="pw-field">
+          <label htmlFor="p-phrase-b">Word {j + 1}</label>
+          <input id="p-phrase-b" value={b} onChange={(e) => setB(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-b" />
+        </div>
+      </div>
+      {error && <p className="error small">{error}</p>}
+      <div className="form-actions">
+        <button type="button" className="btn btn-primary" disabled={!ok} onClick={confirm} data-testid="p-phrase-saved">
+          I saved the words
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A payment made with a phrase this browser does not have (its backup was restored elsewhere): the user enters the saved words. */
+function EnterPhrase({ tag, commit, network }: { tag: string; commit: PayProps['commit']; network: WizardServices['network'] }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const submit = () => {
+    setError(null);
+    let w: SeedWallet;
+    try {
+      w = SeedWallet.fromPhrase(text, network);
+    } catch {
+      setError('Those are not 12 or 24 recovery-phrase words.');
+      return;
+    }
+    try {
+      if (paymentPhraseTag(w) !== tag) {
+        setError('These words are not the recovery phrase this payment was made with.');
+        return;
+      }
+      const e = w.entropy();
+      const entropy = bytesToHex(e);
+      wipe(e);
+      commit((d) => ({ ...d, paymentPhrase: { entropy, tag, savedAt: Date.now() } }));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      w.wipe();
+    }
+  };
+  return (
+    <div className="pw-form" data-testid="p-phrase-enter">
+      <p className="small">This payment was made with the recovery phrase you saved for it. Enter those words to continue it in this browser.</p>
+      <div className="pw-field">
+        <label htmlFor="p-phrase-input">Recovery phrase saved for this payment</label>
+        <textarea id="p-phrase-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-input" />
+      </div>
+      {error && <p className="error small">{error}</p>}
+      <div className="form-actions">
+        <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={submit} data-testid="p-phrase-continue">
+          Continue
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BrowserPay({ draft, commit, services, walletSession = false }: PayProps) {
   const funding = draft.payment?.funding;
+  // a Dash wallet sign-in, or a payment started with a phrase made for it, pays from that phrase
+  const usesPhrase = funding ? funding.source.kind === 'payment-phrase' : walletSession;
+  const phraseWallet = usePaymentPhrase(draft, services.network);
+  const phraseTag = funding?.source.kind === 'payment-phrase' ? funding.source.tag : draft.paymentPhrase?.tag;
+  const phraseOk = !!phraseWallet && !!phraseTag && draft.paymentPhrase?.tag === phraseTag;
+  const signer = useDepositSigner(services, usesPhrase ? { wallet: phraseOk ? phraseWallet : null, tag: phraseTag } : null);
   const [refund, setRefund] = useState('');
   const [view, setView] = useState<CollateralFundingView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -433,6 +591,8 @@ function BrowserPay({ draft, commit, services }: PayProps) {
     // the record changes on every save; the run is keyed by its address (and an explicit retry)
   }, [funding?.address, keyMismatch, attempt, 'error' in signer]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (usesPhrase && !funding && !draft.paymentPhrase?.savedAt) return <SavePhrase draft={draft} commit={commit} network={network} />;
+  if (funding?.source.kind === 'payment-phrase' && !phraseOk) return <EnterPhrase tag={funding.source.tag} commit={commit} network={network} />;
   if ('error' in signer) {
     return signer.error === 'network' ? (
       <p className="notice-box small" data-testid="p-pay-network">
@@ -453,13 +613,16 @@ function BrowserPay({ draft, commit, services }: PayProps) {
   if (funding && keyMismatch) {
     return (
       <p className="error" data-testid="p-pay-wrong-key">
-        This payment was started with another sign-in (deposit address {funding.address}). Sign in with the same {funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it.
+        This payment was started with another sign-in (deposit address {funding.address}). Sign in with the same {funding.source.kind === 'seed' ? 'recovery phrase' : 'key'} to continue it,
+        or find the money with Settings → Recover funds.
       </p>
     );
   }
   if (!funding) {
-    const value = refund || signer.refund;
-    const refundOk = isCollateralChangeAddress(value.trim(), network);
+    // a payment phrase: left empty, the change goes back to the address that pays (else to the phrase's own address)
+    const toPayer = 'phrase' in signer && !refund.trim();
+    const value = toPayer ? '' : refund || signer.refund;
+    const refundOk = toPayer || isCollateralChangeAddress(value.trim(), network);
     const start = () => {
       setError(null);
       try {
@@ -476,7 +639,7 @@ function BrowserPay({ draft, commit, services }: PayProps) {
         const depositSource = signer.fresh(index);
         const k = signer.key(depositSource);
         try {
-          const rec = newCollateralFunding({ network, source: depositSource, key: k, govHashRaw: draft.lock!.govHashRaw, refundAddress: value.trim() });
+          const rec = newCollateralFunding({ network, source: depositSource, key: k, govHashRaw: draft.lock!.govHashRaw, refundAddress: toPayer ? signer.refund : value.trim(), changeToPayer: toPayer });
           commit((d) => ({ ...d, payment: { method: 'browser', funding: rec } }));
         } finally {
           wipe(k.privateKey);
@@ -494,8 +657,21 @@ function BrowserPay({ draft, commit, services }: PayProps) {
           <label htmlFor="p-refund">
             Your change comes back to <span className="muted">(this is not where you pay)</span>
           </label>
-          <input id="p-refund" data-testid="p-refund" value={value} spellCheck={false} autoComplete="off" onChange={(e) => setRefund(e.target.value)} />
-          {refundOk ? (
+          <input
+            id="p-refund"
+            data-testid="p-refund"
+            value={value}
+            placeholder={'phrase' in signer ? 'the address you pay from' : undefined}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setRefund(e.target.value)}
+          />
+          {toPayer ? (
+            <p className="muted small" data-testid="p-refund-payer">
+              Left empty, anything above the fee goes back to the address you pay from, in the same transaction (if govhub can't tell which, to {signer.refundLabel}).
+              Paying from an exchange? Enter your own address: change sent back to an exchange may not reach you.
+            </p>
+          ) : refundOk ? (
             <p className="muted small">{value === signer.refund ? `Default: ${signer.refundLabel}.` : 'Your address.'} Anything above the fee comes back here in the same transaction.</p>
           ) : (
             <p className="error small">Enter an ordinary Dash address of this network (one starting with {network === 'mainnet' ? 'X' : 'y'}): Dash Core refuses a fee transaction that pays any other kind.</p>
@@ -631,7 +807,13 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
       <details className="pw-details">
         <summary>Details</summary>
         <p className="small muted">
-          The deposit address is derived from your {f.source.kind === 'seed' ? `recovery phrase at ${proposalDepositPath(services.network, f.source.index)}` : `signed-in key (govhub derivation, index ${f.source.index})`}.
+          The deposit address is derived from{' '}
+          {f.source.kind === 'seed'
+            ? `your recovery phrase at ${proposalDepositPath(services.network, f.source.index)}`
+            : f.source.kind === 'payment-phrase'
+              ? `the recovery phrase you saved for this payment, at ${proposalDepositPath(services.network, f.source.index)} (Settings → Recover funds with that phrase finds it)`
+              : `your signed-in key (govhub derivation, index ${f.source.index})`}
+          .{f.changeToPayer && ' What is left after the fee goes back to the address that paid, when it is an ordinary Dash address.'}
           Only payments that InstantSend locked or a block confirmed are spent. The fee transaction is [OP_RETURN with the proposal hash, worth {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {unit}] plus your change, and it is saved in this
           browser before it is sent.
         </p>

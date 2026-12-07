@@ -114,6 +114,25 @@ describe('backup file', () => {
   });
 });
 
+describe("the recovery phrase made for a payment", () => {
+  const phrase = { entropy: '0c1e24e5917779d297e14d45f14e1a1a', tag: 'ab'.repeat(20), savedAt: 1 };
+  it('never goes into the backup file, which says where it is', () => {
+    const base = locked();
+    const d: ProposalDraft = {
+      ...base,
+      paymentPhrase: phrase,
+      payment: { method: 'browser', funding: { v: 1, network: 'mainnet', source: { kind: 'payment-phrase', index: 4, tag: phrase.tag }, address: 'Xaddr', govHashRaw: base.lock!.govHashRaw, refundAddress: 'Xrefund', changeToPayer: true, deposits: [], state: 'awaiting-deposit' } },
+    };
+    const text = backupFile(d).text;
+    expect(text).not.toContain(phrase.entropy);
+    expect(JSON.parse(text).draft.paymentPhrase).toBeUndefined();
+    expect(JSON.parse(text).readme.join(' ')).toContain('That phrase is not in this file');
+    // restoring it over the local copy keeps the local phrase
+    const restored = readBackup(text, 'mainnet');
+    expect(mergeDraft(d, restored).paymentPhrase).toEqual(phrase);
+  });
+});
+
 describe('deposit index', () => {
   it('a random free index within the scan gap, then the next free one; never a used one', () => {
     const at = (i: number) => `addr${i}`;

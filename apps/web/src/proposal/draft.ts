@@ -93,6 +93,12 @@ export interface ProposalDraft {
   payment?: DraftPayment;
   /** Deposit addresses shown for an earlier lock (before going back to Review): never handed out again, a wallet may still pay them. */
   retiredDeposits?: string[];
+  /**
+   * A recovery phrase govhub made for paying this proposal, for a sign-in without a phrase of its own (a Dash wallet's): its BIP39
+   * entropy (hex), its tag (paymentPhraseTag), and when the user confirmed they saved it. The deposit key comes from it. It is not an
+   * identity and never signs in. Kept in this browser with the proposal, never in the backup file.
+   */
+  paymentPhrase?: { entropy: string; tag: string; savedAt?: number };
   submission?: DraftSubmission;
 }
 
@@ -385,7 +391,9 @@ export function backupFile(d: ProposalDraft): { name: string; text: string } {
       feeStatusNote(d),
       ...(f
         ? [
-            `A browser payment uses the one-time deposit address ${f.address}, derived from your ${f.source.kind === 'seed' ? 'recovery phrase' : 'signed-in identity key'} (${f.source.kind === 'seed' ? `path ${proposalDepositPath(d.network, f.source.index)}` : `govhub key derivation, index ${f.source.index}, identity ${f.source.identityId}`}). Sign in the same way to resume; Settings > Recover funds finds and returns money left there.`,
+            f.source.kind === 'payment-phrase'
+              ? `A browser payment uses the one-time deposit address ${f.address}, derived from the recovery phrase you saved for this payment (path ${proposalDepositPath(d.network, f.source.index)}). That phrase is not in this file. To resume in another browser, restore this file and enter the phrase on Pay the fee; Settings > Recover funds with that phrase finds and returns money left there.`
+              : `A browser payment uses the one-time deposit address ${f.address}, derived from your ${f.source.kind === 'seed' ? 'recovery phrase' : 'signed-in identity key'} (${f.source.kind === 'seed' ? `path ${proposalDepositPath(d.network, f.source.index)}` : `govhub key derivation, index ${f.source.index}, identity ${f.source.identityId}`}). Sign in the same way to resume; Settings > Recover funds finds and returns money left there.`,
           ]
         : []),
       'Never change the time or the data: the fee commits to their hash, and a changed proposal needs a new fee.',
@@ -395,7 +403,8 @@ export function backupFile(d: ProposalDraft): { name: string; text: string } {
     collateralTxid: collateralTxid(d) ?? null,
     feePaid: d.payment?.txid ? true : d.payment?.funding?.tx ? 'built and saved; may be on the network' : false,
     commands: cmd,
-    draft: d,
+    // the payment's recovery phrase stays out: this file is meant to be shared and kept anywhere
+    draft: { ...d, paymentPhrase: undefined },
   };
   const slug = (d.lock?.name ?? d.inputs.name ?? 'proposal').replace(/[^-_a-zA-Z0-9]/g, '').slice(0, 40) || 'proposal';
   return { name: `govhub-proposal-${slug}-${d.lock ? d.lock.govHash.slice(0, 8) : d.id.slice(0, 8)}${collateralTxid(d) ? '-paid' : ''}.json`, text: JSON.stringify(body, null, 2) + '\n' };
@@ -453,7 +462,12 @@ export function mergeDraft(local: ProposalDraft | null, imported: ProposalDraft)
   if (local.lock && imported.lock && local.lock.govHash !== imported.lock.govHash) return { ...imported, id: newDraft(imported.network).id };
   // a deposit address shown before going back to Review stays reserved, whichever copy is kept
   const retired = [...new Set([...(local.retiredDeposits ?? []), ...(imported.retiredDeposits ?? [])])];
-  const keep = (d: ProposalDraft): ProposalDraft => (retired.length ? { ...d, retiredDeposits: retired } : d);
+  // the payment's recovery phrase lives only in this browser (never in a backup): an imported copy keeps the local one
+  const phrase = local.paymentPhrase;
+  const keep = (d: ProposalDraft): ProposalDraft => {
+    const out = retired.length ? { ...d, retiredDeposits: retired } : d;
+    return phrase && !out.paymentPhrase ? { ...out, paymentPhrase: phrase } : out;
+  };
   const rank = (d: ProposalDraft) => STAGE_ORDER.indexOf(draftStage(d));
   if (rank(imported) > rank(local)) return keep(imported);
   if (rank(imported) < rank(local)) return keep(local);
