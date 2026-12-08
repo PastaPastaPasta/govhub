@@ -180,7 +180,7 @@ describe('ProposalView for a proposal that starts paying at a later superblock',
 
 describe('About this proposal without a description posted here', () => {
   const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
-  const CHECKED = { verdict: { inputKeys: [] } };
+  const CHECKED = { verdict: { ok: true, steps: [], inputKeys: [] } };
   const about = async (url: string, o: { contentOk?: boolean; collateral?: unknown; own?: unknown; post?: unknown } = {}) => {
     hold.contentOk = o.contentOk ?? true;
     hold.collateral = o.collateral ?? CHECKED;
@@ -221,6 +221,10 @@ describe('About this proposal without a description posted here', () => {
     expect(el.textContent).toContain('Website');
   });
 
+  it('a collateral check that failed for a reason of its own rules out a method-3 owner', async () => {
+    expect((await about(SELF, { collateral: { verdict: { ok: false, steps: [{ id: 'collateral', status: 'fail' }] } } })).text).toBe('The owner set no description.');
+  });
+
   it('a claimed proposal whose owner posted nothing: says so once the read is done', async () => {
     expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null }, current: true } })).text).toBe('The owner set no description.');
   });
@@ -230,6 +234,11 @@ describe('About this proposal without a description posted here', () => {
     expect((await about(SELF, { own: { verdict: null, loading: true, error: null } })).text).toBe(blank);
     // no owner found yet, but the collateral check (which can reveal one) hasn't finished
     expect((await about(SELF, { collateral: { verdict: null } })).text).toBe(blank);
+    // a failed collateral check can't rule out a method-3 owner either
+    expect((await about(SELF, { collateral: { verdict: null, error: 'boom' } })).text).toBe(blank);
+    // nor one whose transaction couldn't be fetched, or that nodes disagree about
+    expect((await about(SELF, { collateral: { verdict: { ok: false, inconclusive: true, steps: [] } } })).text).toBe(blank);
+    expect((await about(SELF, { collateral: { verdict: { ok: false, steps: [{ id: 'crosscheck', status: 'fail' }] } } })).text).toBe(blank);
     expect((await about(SELF, { own: { verdict: null, loading: false, error: 'offline' } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: null, current: false } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } })).text).toBe(blank);

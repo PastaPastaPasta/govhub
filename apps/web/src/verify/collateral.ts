@@ -107,6 +107,15 @@ export function verdictFailure(v: CollateralVerdict): string | null {
   return bad.length ? bad.map((s) => `${s.label}: ${s.detail}`).join('; ') : null;
 }
 
+/**
+ * Whether the check is final about the collateral's signers (claim method 3): it passed, or it failed for certain (`verdictFailure`).
+ * Not when the transaction couldn't be fetched, nodes disagree about it, or only what a node reported is wrong: an owner may yet
+ * show up.
+ */
+export function collateralSettled(v: CollateralVerdict | null | undefined): boolean {
+  return !!v && (v.ok || verdictFailure(v) !== null);
+}
+
 type ProposalCore = Pick<Proposal, 'govHash' | 'parentHash' | 'revision' | 'time' | 'dataHex' | 'collateralTxid' | 'collateralHeight' | 'name' | 'url' | 'paymentAddress' | 'paymentAmount' | 'startEpoch' | 'endEpoch'>;
 
 /** Hash + field consistency: needs no network. */
