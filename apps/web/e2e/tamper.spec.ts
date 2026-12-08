@@ -134,12 +134,20 @@ test.describe('tamper (replayed Testnet session)', () => {
     return createHash('sha256').update('govhub-voteset-v1\n' + rows.map(([id, v]) => `${id}|${v.outcome}|${v.time}\n`).join('')).digest('hex');
   };
 
-  test('closing a context while it is still loading a worker script does not fail the test (#95)', async ({ browser }) => {
-    const { page, ctx } = await open(browser);
-    const worker = ctx.waitForEvent('request', { predicate: (q) => /\/assets\/[^/]*worker[^/]*\.js$/.test(new URL(q.url()).pathname), timeout: 30_000 });
+  test('closing a context while it is still answering a worker script does not fail the test (#95)', async ({ browser }) => {
+    test.skip(LIVE, 'holds a replayed answer');
+    const { page, ctx, r } = await open(browser);
+    const hold = r.holdWorkerScripts!();
     await page.goto('/?fixtures=0', { waitUntil: 'commit' });
-    await worker;
+    await hold.held; // a worker script is fetched and its handler is about to read it: the moment #95's test closed its context in
+    // the answer goes on as soon as the context is being left or closed, whichever closeContext does first
+    page.once('framenavigated', (f) => f === page.mainFrame() && f.url() === 'about:blank' && hold.release());
+    ctx.once('close', () => hold.release());
     await closeContext(ctx);
+    // the test goes on, as the budget-header test does: a handler of the closed context that failed would fail it here
+    const again = await open(browser);
+    await again.page.goto('/?fixtures=0');
+    await expect(again.page.locator('.budget-facts')).toContainText('Allocated', { timeout: 60_000 });
   });
 
   test('baseline: the untampered replay settles on Verified (the harness can produce it)', async ({ browser }) => {

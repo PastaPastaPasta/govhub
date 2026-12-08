@@ -58,13 +58,14 @@ const clockShim = (start: number) => `(() => {
 const SHIM_PATH = '/__replay-clock.js';
 
 /** Installs the clock shim in the context's pages and in the preview server's worker scripts. */
-async function installClock(ctx: BrowserContext, base: string, start: number) {
+async function installClock(ctx: BrowserContext, base: string, start: number, gate: () => Promise<void> | undefined = () => undefined) {
   const shim = clockShim(start);
   await ctx.addInitScript({ content: shim });
   // the workers are module scripts from the preview server: their first import is the shim, so it runs before any of their modules
   await route(ctx, `${base}${SHIM_PATH}`, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: shim }));
   await route(ctx, (u) => u.href.startsWith(base) && /\/assets\/[^/]*worker[^/]*\.js$/.test(u.pathname), async (r) => {
     const res = await r.fetch();
+    await gate();
     await r.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
   });
 }
@@ -128,6 +129,11 @@ export interface Replay {
   served: string[];
   /** Tampers run in order on each answer; the first that returns something decides it. */
   tamper(t: Tamper): void;
+  /**
+   * Replay only: from now on, worker scripts are held once fetched, until `release()`. `held` resolves when the first is waiting, so
+   * a test can act while one is being answered (as a test that is done while the app still loads does).
+   */
+  holdWorkerScripts?(): { held: Promise<void>; release(): void };
 }
 
 /** Every request that leaves the preview server. */
@@ -150,7 +156,18 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
   }
   const next = new Map<string, number>();
   const { r, tampers } = newReplay();
-  await installClock(ctx, base, rec.recordedAt);
+  let hold: { reached(): void; open: Promise<void> } | null = null;
+  r.holdWorkerScripts = () => {
+    let reached!: () => void, release!: () => void;
+    const held = new Promise<void>((y) => (reached = y));
+    hold = { reached, open: new Promise<void>((y) => (release = y)) };
+    return { held, release };
+  };
+  await installClock(ctx, base, rec.recordedAt, () => {
+    if (!hold) return;
+    hold.reached();
+    return hold.open;
+  });
   await route(ctx, external(base), async (rt: Route) => {
     const req = rt.request();
     const post = postOf(req);
