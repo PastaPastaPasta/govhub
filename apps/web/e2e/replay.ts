@@ -72,6 +72,8 @@ async function installClock(ctx: BrowserContext, base: string, start: number, ga
 
 /** The route handlers of each context that are still running (see `closeContext`). */
 const running = new WeakMap<BrowserContext, Set<Promise<unknown>>>();
+/** A context's held worker scripts (`holdWorkerScripts`): let go when its pages can't leave, so the drain can't wait on them. */
+const holds = new WeakMap<BrowserContext, () => void>();
 
 /** `ctx.route`, with the handler's runs tracked until they finish. Its errors still reach Playwright (and fail the test). */
 function route(ctx: BrowserContext, url: Parameters<BrowserContext['route']>[0], handler: (route: Route) => Promise<unknown> | unknown) {
@@ -101,6 +103,7 @@ export async function closeContext(ctx: BrowserContext) {
   // a page that can't leave (crashed, or a navigation of a test that timed out) still has its handlers drained and its context closed
   let left: unknown;
   for (const page of ctx.pages()) await page.goto('about:blank').catch((e: unknown) => (left ??= e));
+  if (left) holds.get(ctx)?.();
   const set = running.get(ctx);
   while (set?.size) await Promise.allSettled([...set]);
   await ctx.close();
@@ -161,6 +164,7 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
     let reached!: () => void, release!: () => void;
     const held = new Promise<void>((y) => (reached = y));
     hold = { reached, open: new Promise<void>((y) => (release = y)) };
+    holds.set(ctx, release);
     return { held, release };
   };
   await installClock(ctx, base, rec.recordedAt, () => {
