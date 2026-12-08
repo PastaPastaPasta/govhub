@@ -230,6 +230,8 @@ describe('About this proposal without a description posted here', () => {
     expect((await about(SELF, { own: { verdict: null, loading: true, error: null } })).text).toBe(blank);
     // no owner found yet, but the collateral check (which can reveal one) hasn't finished
     expect((await about(SELF, { collateral: { verdict: null } })).text).toBe(blank);
+    // a failed collateral check can't rule out a method-3 owner either
+    expect((await about(SELF, { collateral: { verdict: null, error: 'boom' } })).text).toBe(blank);
     expect((await about(SELF, { own: { verdict: null, loading: false, error: 'offline' } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: null, current: false } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } })).text).toBe(blank);
