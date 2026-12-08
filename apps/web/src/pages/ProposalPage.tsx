@@ -331,7 +331,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
               </ErrorBoundary>
             )}
             {!(post.state?.post && post.state.body !== null) && (
-              <p className="muted">
+              <p className="muted" data-testid="about-none">
                 {host ? (
                   <>
                     The owner describes it on their own page:{' '}
@@ -340,8 +340,13 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                       <span className="visually-hidden"> (opens another site)</span>
                     </a>
                   </>
-                ) : (
+                ) : !row.content.ok && p.url ? (
+                  'The proposal’s link isn’t shown: its data didn’t pass the hash check.'
+                ) : (!ownerId && !own.loading && !own.error) || (post.current && post.state && !post.state.post && !post.state.error) ? (
                   'The owner set no description.'
+                ) : (
+                  // still reading who owns it or their description, or a read failed (said above): the line keeps its place
+                  '\u00a0'
                 )}
               </p>
             )}

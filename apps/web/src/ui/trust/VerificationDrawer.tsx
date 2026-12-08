@@ -6,7 +6,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../app/context.tsx';
 import type { Cycle, Proposal, Sourced } from '../../data/types.ts';
-import { formatDash, formatDateTime, formatInt, formatRelative, shortHash } from '../../lib/format.ts';
+import { externalPageHost, formatDash, formatDateTime, formatInt, formatRelative, shortHash } from '../../lib/format.ts';
 import { CHECK_LABEL, LEVEL_LABEL, VERIFIED_LINE, type CheckId, type Component, type ComponentState } from '../../verify/aggregate.ts';
 import { isLowerBound, type ChainReport } from '../../verify/chain.ts';
 import { checkContent, verdictFailure, type CollateralVerdict, type StepBasis, type StepStatus } from '../../verify/collateral.ts';
@@ -578,7 +578,9 @@ function RawData({ p, sp }: { p: Proposal; sp: Sourced<Proposal> }) {
           </div>
         ))}
       </dl>
-      <p className="small muted">Exactly what the governance hash commits to ({formatInt(parsed.dataBytes)} bytes). The URL is the owner's own page; govhub doesn't host or check its content.</p>
+      <p className="small muted">Exactly what the governance hash commits to ({formatInt(parsed.dataBytes)} bytes).{' '}
+        {externalPageHost(p.url) ? "The URL is the owner's own page; govhub doesn't host or check its content." : 'The URL leads to no outside page about the proposal.'}
+      </p>
       <pre className="code">{json}</pre>
       <details>
         <summary>dataHex</summary>

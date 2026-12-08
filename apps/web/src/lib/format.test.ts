@@ -68,22 +68,40 @@ describe('D-055: errText', () => {
 });
 
 describe('externalPageHost: the proposal\'s own outside page, never a link back here', () => {
+  const gov = { hostname: 'gov.dashhq.org', base: '/' };
+  const local = { hostname: 'localhost', base: '/' };
   it('a link to Governance itself is no outside page (the reported proposal, the preview, the first GitHub Pages address, this site)', () => {
-    expect(externalPageHost('https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine', 'gov.dashhq.org')).toBeNull();
-    expect(externalPageHost('https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine', 'localhost:5173')).toBeNull();
-    expect(externalPageHost('https://GOV.dashhq.org/p/x/y', undefined)).toBeNull();
-    expect(externalPageHost('https://new-gov.dashhq.org/p/x/y', undefined)).toBeNull();
-    expect(externalPageHost('https://pastapastapasta.github.io/govhub/p/x/y', undefined)).toBeNull();
-    expect(externalPageHost('https://my-fork.example/p/x/y', 'my-fork.example')).toBeNull();
+    const reported = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
+    expect(externalPageHost(reported, gov)).toBeNull();
+    expect(externalPageHost(reported, local)).toBeNull();
+    expect(externalPageHost(reported, null)).toBeNull();
+    expect(externalPageHost('https://GOV.dashhq.org/p/x/y', null)).toBeNull();
+    expect(externalPageHost('https://new-gov.dashhq.org/p/x/y', null)).toBeNull();
+    expect(externalPageHost('https://pastapastapasta.github.io/govhub/p/x/y', null)).toBeNull();
+    expect(externalPageHost('https://my-fork.example/p/x/y', { hostname: 'my-fork.example', base: '/' })).toBeNull();
+  });
+  it('a port or a trailing dot on our own host still leads here', () => {
+    expect(externalPageHost('https://gov.dashhq.org:8443/p/x/y', null)).toBeNull();
+    expect(externalPageHost('https://gov.dashhq.org./p/x/y', null)).toBeNull();
+    expect(externalPageHost('https://pastapastapasta.github.io./govhub/p', null)).toBeNull();
+    expect(externalPageHost('https://my-fork.example:8080/p/x', { hostname: 'my-fork.example', base: '/' })).toBeNull();
+  });
+  it('a copy served under a path only counts that path as its own', () => {
+    const pages = { hostname: 'someone.github.io', base: '/govhub/' };
+    expect(externalPageHost('https://someone.github.io/govhub/p/x/y', pages)).toBeNull();
+    expect(externalPageHost('https://someone.github.io/govhub', pages)).toBeNull();
+    expect(externalPageHost('https://someone.github.io/my-project/', pages)).toBe('someone.github.io');
   });
   it('no link, or one that isn\'t a web page, is no outside page', () => {
-    expect(externalPageHost('', 'gov.dashhq.org')).toBeNull();
-    expect(externalPageHost('not a url', 'gov.dashhq.org')).toBeNull();
-    expect(externalPageHost('javascript:alert(1)', 'gov.dashhq.org')).toBeNull();
+    expect(externalPageHost('', gov)).toBeNull();
+    expect(externalPageHost('not a url', gov)).toBeNull();
+    expect(externalPageHost('javascript:alert(1)', gov)).toBeNull();
   });
   it('a real outside page keeps its host', () => {
-    expect(externalPageHost('https://www.dashcentral.org/p/OrchardPay', 'gov.dashhq.org')).toBe('www.dashcentral.org');
-    expect(externalPageHost('https://pastapastapasta.github.io/other-project/', 'gov.dashhq.org')).toBe('pastapastapasta.github.io');
-    expect(externalPageHost('https://forum.dash.org/t/x', 'gov.dashhq.org')).toBe('forum.dash.org');
+    expect(externalPageHost('https://www.dashcentral.org/p/OrchardPay', gov)).toBe('www.dashcentral.org');
+    expect(externalPageHost('https://pastapastapasta.github.io/other-project/', gov)).toBe('pastapastapasta.github.io');
+    expect(externalPageHost('https://pastapastapasta.github.io/govhubby/', gov)).toBe('pastapastapasta.github.io');
+    expect(externalPageHost('https://forum.dash.org/t/x', gov)).toBe('forum.dash.org');
+    expect(externalPageHost('https://gov.dashhq.org@evil.example/p', gov)).toBe('evil.example');
   });
 });
