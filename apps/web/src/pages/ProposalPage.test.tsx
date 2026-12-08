@@ -35,18 +35,23 @@ vi.mock('../lib/ownerPages.ts', () => ({ useOwnerPage: () => owner.page }));
 const content = vi.hoisted(() => ({ problem: null as string | null }));
 vi.mock('../verify/checks.ts', async (orig) => ({ ...(await orig<typeof import('../verify/checks.ts')>()), contentFailure: () => content.problem }));
 vi.mock('../ui/trust/store.ts', () => ({ trustScope: () => 'test', useCachedTrust: () => null }));
+const who = vi.hoisted(() => ({
+  collateral: { verdict: null } as unknown,
+  own: { verdict: null, loading: false, error: null } as unknown,
+  post: { state: null, current: false } as unknown,
+}));
 vi.mock('../ui/Ownership.tsx', () => ({
   ClaimPanel: () => null,
   OwnerPost: () => null,
   OwnerValue: () => null,
   RejectedClaims: () => null,
-  useOwnership: () => ({ verdict: null }),
-  useOwnerPost: () => ({ state: null }),
+  useOwnership: () => who.own,
+  useOwnerPost: () => who.post,
 }));
 vi.mock('../ui/trust/useProposalTrust.ts', () => ({
   useProposalTrust: () => ({
     aggregate: { level: 'verified', reason: null, components: [] },
-    collateral: { verdict: null },
+    collateral: who.collateral,
     chain: { report: hold.report, error: null, unavailable: false },
     funded: hold.funded,
   }),
@@ -60,6 +65,9 @@ const { ProposalView } = await import('./ProposalPage.tsx');
 afterEach(() => {
   owner.page = null;
   content.problem = null;
+  who.collateral = { verdict: null };
+  who.own = { verdict: null, loading: false, error: null };
+  who.post = { state: null, current: false };
 });
 
 const cycle = (estTime: number): Sourced<Cycle> => ({ value: { superblockHeight: 1, budget: 6000e8, allocated: 250e8, votingDeadlineHeight: 0, estTime, validWeighted: 3320, paid: 0 }, prov });
@@ -229,7 +237,7 @@ describe('ProposalView before and without its record', () => {
 
   it('heads with the owner’s title once read, with attribution and the exact name in the record', async () => {
     owner.page = { page: { source: '', url: 'https://www.dashcentral.org/p/x', host: 'dashcentral.org', title: 'Dash Desktop, November', description: null, excerpt: 'It funds the desktop wallet.' }, fetchedAt: NOW };
-    const { el } = await view(open, { estTime: NOW + 5 * DAY, report: null });
+    const { el } = await view(proposal({ startEpoch: NOW - 10 * DAY, endEpoch: NOW + 80 * DAY, url: 'https://www.dashcentral.org/p/x' }), { estTime: NOW + 5 * DAY, report: null });
     expect(el.querySelector('[data-testid="p-title"]')!.textContent).toBe('Dash Desktop, November');
     expect(el.querySelector('.p-hero')!.textContent).toContain('title from the owner’s page on dashcentral.org');
     expect(el.querySelector('.p-hero [data-testid="p-chain-name"]')).toBeNull();
@@ -245,5 +253,75 @@ describe('ProposalView before and without its record', () => {
     expect(funds.querySelector('[data-testid="p-funds-mismatch"]')!.textContent).toContain('don’t match the hash the network votes on (url)');
     expect(funds.querySelector('[data-testid="p-ask"]')).toBeNull();
     expect(funds.textContent).not.toContain('Pays');
+  });
+});
+
+describe('ProposalView without a description posted here', () => {
+  const SELF = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
+  const OUTSIDE = 'https://www.dashcentral.org/p/some-proposal';
+  const CHECKED = { verdict: { inputKeys: [] } };
+  const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
+  const show = async (url: string) => {
+    const { el } = await view(proposal({ url, startEpoch: NOW - 10 * DAY, endEpoch: NOW + 80 * DAY }), { estTime: NOW + 5 * DAY, report: null });
+    return {
+      el,
+      purpose: el.querySelector('[data-testid="about-link"]')?.textContent ?? null,
+      none: el.querySelector('[data-testid="about-owner-none"]')?.textContent ?? null,
+    };
+  };
+
+  it('a link back to this page on gov.dashhq.org: says the owner set no description, with no link anywhere', async () => {
+    who.collateral = CHECKED;
+    const { el, purpose, none } = await show(SELF);
+    expect(purpose).toBe('The owner set no description.');
+    expect(none).toBe('The owner set no description. The owner can post one here by claiming the proposal.');
+    expect(el.textContent).not.toContain('their own page');
+    expect(el.querySelector('a.ext')).toBeNull();
+  });
+
+  it('no link at all: says the owner set no description', async () => {
+    who.collateral = CHECKED;
+    const { el, purpose } = await show('');
+    expect(purpose).toBe('The owner set no description.');
+    expect(el.querySelector('a.ext')).toBeNull();
+  });
+
+  it('a real outside page: points to it, in the summary and in the facts', async () => {
+    who.collateral = CHECKED;
+    const { el, purpose } = await show(OUTSIDE);
+    expect(purpose).toContain('it is on their own page: www.dashcentral.org/p/some-proposal');
+    expect([...el.querySelectorAll('a.ext')].map((a) => a.getAttribute('href'))).toEqual([OUTSIDE, OUTSIDE]);
+    expect(el.querySelector('[data-testid="about-owner-none"]')!.textContent).toBe('The owner hasn’t posted a description here. The owner can post one here by claiming the proposal.');
+  });
+
+  it('a claimed proposal whose owner posted nothing: says so once the read is done, without offering the claim', async () => {
+    who.collateral = CHECKED;
+    who.own = OWNED;
+    who.post = { state: { post: null, body: null }, current: true };
+    const { purpose, none } = await show(SELF);
+    expect(purpose).toBe('The owner set no description.');
+    expect(none).toBe('The owner set no description.');
+  });
+
+  it('claims nothing while the owner or their description is still being read, or when the read failed', async () => {
+    const cases: Array<Partial<typeof who>> = [
+      { collateral: { verdict: null } },
+      { collateral: CHECKED, own: { verdict: null, loading: true, error: null } },
+      { collateral: CHECKED, own: { verdict: null, loading: false, error: 'offline' } },
+      { collateral: CHECKED, own: OWNED, post: { state: null, current: false } },
+      { collateral: CHECKED, own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } },
+      { collateral: CHECKED, own: OWNED, post: { state: { post: {}, body: null, error: 'could not be decoded' }, current: true } },
+    ];
+    for (const c of cases) {
+      Object.assign(who, { collateral: { verdict: null }, own: { verdict: null, loading: false, error: null }, post: { state: null, current: false } }, c);
+      const { purpose, none } = await show(SELF);
+      expect(purpose).toBe('\u00a0');
+      expect(none).toBeNull();
+    }
+  });
+
+  it('a link that is no web address says so', async () => {
+    who.collateral = CHECKED;
+    expect((await show('www.example.org/my-proposal')).purpose).toBe('The proposal’s link isn’t a web address.');
   });
 });

@@ -35,7 +35,7 @@ import { askText, paymentsLine } from '../ui/ProposalCard.tsx';
 import { useAsync } from '../ui/hooks.ts';
 import type { Proposal, Sourced } from '../data/types.ts';
 import type { Found } from '../lib/ownerPages.ts';
-import { capitalize, dashUnit, formatAgoMs, formatDash, formatDashAmount, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
+import { capitalize, dashUnit, externalPageHost, formatAgoMs, formatDash, formatDashAmount, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
 import { deriveRow } from '../lib/view.ts';
 import { isShortLink, useResolvedLink } from '../lib/links.ts';
@@ -148,7 +148,7 @@ function EvidenceLine({ agg, onRetry }: { agg: Aggregate; onRetry(): void }) {
  * What the proposal is for, in the owner's words from their page (read when the site was built,
  * quoted and attributed), else where the owner says it.
  */
-function Purpose({ page, hasPost, url, host }: { page: Found; hasPost: boolean; url: string; host: string | null }) {
+function Purpose({ page, hasPost, url, host, noneKnown }: { page: Found; hasPost: boolean; url: string; host: string | null; noneKnown: boolean }) {
   const now = useNow(30_000, !!page);
   const below = hasPost ? (
     <p className="small" data-testid="p-purpose-post">
@@ -190,8 +190,13 @@ function Purpose({ page, hasPost, url, host }: { page: Found; hasPost: boolean; 
           </a>
           . <span className="muted">Nobody has checked what that page says.</span>
         </>
+      ) : url && !urlHost(url) ? (
+        'The proposal’s link isn’t a web address.'
+      ) : noneKnown ? (
+        'The owner set no description.'
       ) : (
-        'The owner hasn’t said what it funds, and the proposal links to no page that would.'
+        // still reading who owns it or their description, or a read failed (said below): the line keeps its place
+        '\u00a0'
       )}
     </p>
   );
@@ -251,17 +256,21 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
 
   const t = row.tally?.value;
   const active = p.endEpoch > now;
-  // Only link a URL that is the hash-committed one (the synchronous check passed).
-  const host = row.content.ok ? urlHost(p.url) : null;
+  // Only link a URL that is the hash-committed one (the synchronous check passed), and only an outside page: a link back to
+  // Governance (often the default for a proposal made here) would just reload this page.
+  const host = row.content.ok ? externalPageHost(p.url) : null;
   const short = !!host && isShortLink(host);
   const resolved = useResolvedLink(p.url, short);
   // what the owner's page said when the site was built: only for the hash-committed link
   const ownerPage = useOwnerPage(p);
-  const page = row.content.ok && check.status !== 'failed' ? (ownerPage ?? null) : null;
+  const page = !!host && check.status !== 'failed' ? (ownerPage ?? null) : null;
   // the heading waits for owners.json (preloaded with the app) rather than changing from the name to the owner's title under the reader
   const titleReady = ownerPage !== undefined || !row.content.ok;
   const ownerTitle = page?.page.title ?? null;
   const hasPost = !!(post.state?.post && post.state.body !== null);
+  // known to have no description here: unclaimed (the collateral check done, as it can reveal an owner), or the owner's post read
+  // cleanly and absent; until then nothing claims there is none
+  const noneKnown = unclaimed || !!(post.current && post.state && !post.state.post && !post.state.error);
   const words = useReadableTitle(p.name);
   const sched = row.schedule;
   const chain = trust.chain.report;
@@ -340,7 +349,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
           <Slug name={p.name} />
           {ownerTitle && <span className="muted"> · title from the owner’s page on {page!.page.host}</span>}
         </p>
-        {row.content.ok && <Purpose page={page} hasPost={hasPost} url={p.url} host={host} />}
+        {row.content.ok && <Purpose page={page} hasPost={hasPost} url={p.url} host={host} noneKnown={noneKnown} />}
       </header>
       {trust.aggregate.level === 'failed' && <p className="dh-notice dh-notice--warn" role="status">{trust.aggregate.reason ?? 'Verification could not finish. Figures are shown as reported.'} <button type="button" className="dh-btn dh-btn--link" onClick={() => setDrawer(true)}>Review checks</button></p>}
 
@@ -521,9 +530,10 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                   />
                 </ErrorBoundary>
               )}
-              {!hasPost && !page && (
+              {!hasPost && !page && noneKnown && (
                 <p className="small muted" data-testid="about-owner-none">
-                  The owner hasn’t posted a description here. The owner can post one here by claiming the proposal.
+                  {host ? 'The owner hasn’t posted a description here.' : 'The owner set no description.'}
+                  {unclaimed && ' The owner can post one here by claiming the proposal.'}
                 </p>
               )}
               {short && (
