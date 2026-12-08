@@ -384,7 +384,7 @@ export function Layout() {
         </ErrorBoundary>
       </main>
       <dashhq-footer product="gov" source="https://github.com/PastaPastaPasta/govhub">
-        <Link to="/about">About</Link><a href={PRIVACY_DOC_URL}>Privacy ↗</a><Link to="/settings">Settings</Link>
+        <Link to="/about">About</Link><a href={PRIVACY_DOC_URL} target="_blank" rel="noopener noreferrer">Privacy ↗</a><Link to="/settings">Settings</Link>
       </dashhq-footer>
     </div>
   );

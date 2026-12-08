@@ -13,7 +13,7 @@ test('create flow shows a fresh phrase, checks three words, then offers funding'
   // the one create action, under "Other ways to sign in"
   const help = sheet.locator('dashhq-signin-help');
   await help.getByRole('button', { expanded: false }).click();
-  await expect(help).toContainText('shared with your other open Governance tabs: closing the last one signs you out');
+  await expect(help).toContainText('shared with your other open Governance tabs: reloading keeps you signed in, closing the last one signs you out');
   await expect(help).not.toContainText('Closing the tab signs you out');
   await help.getByRole('button', { name: 'Set one up here', exact: true }).click();
   await expect(sheet.getByTestId('signin-more')).toHaveAttribute('aria-expanded', 'true');
