@@ -105,3 +105,29 @@ export function urlHost(url: string): string | null {
     return null;
   }
 }
+
+/** Governance's own sites: a proposal link to one of them is not an outside page about the proposal (it leads back here). */
+const OWN_HOSTS = new Set(['gov.dashhq.org', 'www.gov.dashhq.org', 'new-gov.dashhq.org']);
+
+/** Where this copy of the site is served from (hostname, base path); null outside a browser. */
+function servedAt(): { hostname: string; base: string } | null {
+  const loc = globalThis.location;
+  return loc?.hostname ? { hostname: loc.hostname, base: import.meta.env?.BASE_URL ?? '/' } : null;
+}
+
+/**
+ * The host of the proposal's own outside page, or null when there is none to point to: no link, not http(s), or a link back to
+ * Governance itself (one of its sites, its first GitHub Pages address, or the site this page is served from). Ports and a trailing
+ * dot on the host are ignored: they still lead here.
+ */
+export function externalPageHost(url: string, here: { hostname: string; base: string } | null = servedAt()): string | null {
+  const host = urlHost(url);
+  if (!host) return null;
+  const u = new URL(url);
+  const name = u.hostname.replace(/\.$/, '');
+  const under = (base: string) => (u.pathname.toLowerCase() + '/').startsWith(base.toLowerCase().replace(/\/?$/, '/'));
+  if (OWN_HOSTS.has(name)) return null;
+  if (name === 'pastapastapasta.github.io' && under('/govhub/')) return null;
+  if (here && name === here.hostname.toLowerCase().replace(/\.$/, '') && under(here.base)) return null;
+  return host;
+}

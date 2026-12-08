@@ -26,7 +26,7 @@ import type { Proposal, Sourced } from '../data/types.ts';
 import type { DataSource } from '../data/repo.ts';
 import { findOnOtherProfile } from '../data/elsewhere.ts';
 import { PROFILES, saveErrorText } from '../config/registry.ts';
-import { formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
+import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
 import { deriveRow } from '../lib/view.ts';
 import { isLowerBound } from '../verify/chain.ts';
@@ -209,8 +209,9 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
 
   const t = row.tally?.value;
   const active = p.endEpoch > now;
-  // Only link a URL that is the hash-committed one (the synchronous check passed).
-  const host = row.content.ok ? urlHost(p.url) : null;
+  // Only link a URL that is the hash-committed one (the synchronous check passed), and only an outside page: a link back to
+  // Governance (often the default for a proposal made here) would just reload this page.
+  const host = row.content.ok ? externalPageHost(p.url) : null;
   const sched = row.schedule;
   const chain = trust.chain.report;
   // The proven threshold replaces the bridge's once the chain is verified.
@@ -330,7 +331,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
               </ErrorBoundary>
             )}
             {!(post.state?.post && post.state.body !== null) && (
-              <p className="muted">
+              <p className="muted" data-testid="about-none">
                 {host ? (
                   <>
                     The owner describes it on their own page:{' '}
@@ -339,8 +340,16 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                       <span className="visually-hidden"> (opens another site)</span>
                     </a>
                   </>
+                ) : !row.content.ok && p.url ? (
+                  'The proposal’s link isn’t shown: its data didn’t pass the hash check.'
+                ) : p.url && !urlHost(p.url) ? (
+                  'The proposal’s link isn’t a web address.'
+                ) : unclaimed || (post.current && post.state && !post.state.post && !post.state.error) ? (
+                  'The owner set no description.'
                 ) : (
-                  'No description has been posted here yet.'
+                  // still reading who owns it (the collateral check can reveal an owner) or their description, or a read failed (said above): the
+                  // line keeps its place
+                  '\u00a0'
                 )}
               </p>
             )}

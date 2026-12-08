@@ -12,7 +12,17 @@ const DAY = 86400;
 const NOW = Date.UTC(2026, 9, 25) / 1000;
 const prov = { kind: 'proof', source: 'test' } as const;
 
-const hold = vi.hoisted(() => ({ tally: null as unknown, report: null as unknown, funded: null as unknown, cycle: null as unknown, keyring: 'open' }));
+const hold = vi.hoisted(() => ({
+  tally: null as unknown,
+  report: null as unknown,
+  funded: null as unknown,
+  cycle: null as unknown,
+  keyring: 'open',
+  contentOk: false,
+  collateral: { verdict: null } as unknown,
+  own: { verdict: null, loading: false, error: null } as unknown,
+  post: { state: null, current: false } as unknown,
+}));
 vi.mock('../app/context.tsx', () => ({
   useApp: () => ({
     source: { now: () => NOW, bridgeDescriptor: () => null },
@@ -35,17 +45,22 @@ vi.mock('../ui/Ownership.tsx', () => ({
   OwnerPost: () => null,
   OwnerValue: () => null,
   RejectedClaims: () => null,
-  useOwnership: () => ({ verdict: null }),
-  useOwnerPost: () => ({ state: null }),
+  useOwnership: () => hold.own,
+  useOwnerPost: () => hold.post,
 }));
 vi.mock('../ui/trust/useProposalTrust.ts', () => ({
   useProposalTrust: () => ({
     aggregate: { level: 'verified', reason: null },
-    collateral: { verdict: null },
+    collateral: hold.collateral,
     chain: { report: hold.report, error: null, unavailable: false },
     funded: hold.funded,
   }),
 }));
+vi.mock('../verify/checks.ts', async (orig) => {
+  const real = await orig<typeof import('../verify/checks.ts')>();
+  // the About tests set URLs without re-encoding the data: they take the content check as passed unless they say otherwise
+  return { ...real, contentFailure: (p: Proposal) => (hold.contentOk ? null : real.contentFailure(p)) };
+});
 vi.mock('../ui/hooks.ts', async (orig) => ({
   ...(await orig<typeof import('../ui/hooks.ts')>()),
   useAsync: () => ({ data: new Map([[(hold.tally as Sourced<Tally>).value.govHash, hold.tally]]), loading: false }),
@@ -160,5 +175,74 @@ describe('ProposalView for a proposal that starts paying at a later superblock',
     const { el } = await view(later, { estTime: NEXT, report: null, inNextBudget: true });
     expect(el.querySelector('[data-testid="startslater-status"]')).toBeNull();
     expect(el.textContent).toContain('In the next budget');
+  });
+});
+
+describe('About this proposal without a description posted here', () => {
+  const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
+  const CHECKED = { verdict: { inputKeys: [] } };
+  const about = async (url: string, o: { contentOk?: boolean; collateral?: unknown; own?: unknown; post?: unknown } = {}) => {
+    hold.contentOk = o.contentOk ?? true;
+    hold.collateral = o.collateral ?? CHECKED;
+    hold.own = o.own ?? { verdict: null, loading: false, error: null };
+    hold.post = o.post ?? { state: null, current: false };
+    try {
+      const { el } = await view(proposal({ url, startEpoch: NOW - 40 * DAY, endEpoch: NOW + 50 * DAY }), { estTime: NOW + 5 * DAY, report: null });
+      return { text: el.querySelector('[data-testid="about-none"]')?.textContent ?? null, el };
+    } finally {
+      hold.contentOk = false;
+      hold.collateral = { verdict: null };
+      hold.own = { verdict: null, loading: false, error: null };
+      hold.post = { state: null, current: false };
+    }
+  };
+  const SELF = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
+  const OUTSIDE = 'https://www.dashcentral.org/p/some-proposal';
+
+  it('a link back to this page on gov.dashhq.org: says the owner set no description, with no link anywhere', async () => {
+    const { text, el } = await about(SELF);
+    expect(text).toBe('The owner set no description.');
+    expect(el.textContent).not.toContain('their own page');
+    expect(el.querySelector('a.ext')).toBeNull();
+    expect(el.textContent).not.toContain('Website');
+  });
+
+  it('no link at all: says the owner set no description', async () => {
+    const { text, el } = await about('');
+    expect(text).toBe('The owner set no description.');
+    expect(el.querySelector('a.ext')).toBeNull();
+  });
+
+  it('a real outside page: points to it, in About and as the Website', async () => {
+    const { text, el } = await about(OUTSIDE);
+    expect(text).toBe('The owner describes it on their own page: www.dashcentral.org (opens another site)');
+    const links = [...el.querySelectorAll('a.ext')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual([OUTSIDE, OUTSIDE]);
+    expect(el.textContent).toContain('Website');
+  });
+
+  it('a claimed proposal whose owner posted nothing: says so once the read is done', async () => {
+    expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null }, current: true } })).text).toBe('The owner set no description.');
+  });
+
+  it('claims nothing while the owner or their description is still being read, or when the read failed', async () => {
+    const blank = '\u00a0';
+    expect((await about(SELF, { own: { verdict: null, loading: true, error: null } })).text).toBe(blank);
+    // no owner found yet, but the collateral check (which can reveal one) hasn't finished
+    expect((await about(SELF, { collateral: { verdict: null } })).text).toBe(blank);
+    expect((await about(SELF, { own: { verdict: null, loading: false, error: 'offline' } })).text).toBe(blank);
+    expect((await about(SELF, { own: OWNED, post: { state: null, current: false } })).text).toBe(blank);
+    expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } })).text).toBe(blank);
+    expect((await about(SELF, { own: OWNED, post: { state: { post: {}, body: null, error: 'could not be decoded' }, current: true } })).text).toBe(blank);
+  });
+
+  it('a link that is no web address says so', async () => {
+    expect((await about('www.example.org/my-proposal')).text).toBe('The proposal’s link isn’t a web address.');
+  });
+
+  it('a link that failed the hash check is not shown, and not mistaken for no description', async () => {
+    const { text, el } = await about(OUTSIDE, { contentOk: false });
+    expect(text).toBe('The proposal’s link isn’t shown: its data didn’t pass the hash check.');
+    expect(el.querySelector('a.ext')).toBeNull();
   });
 });
