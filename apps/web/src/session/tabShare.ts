@@ -1,6 +1,7 @@
 // One sign-in for all of this browser's open govhub tabs. The tabs hand the session to each other in memory over a BroadcastChannel
-// (same origin only); the secrets are never written anywhere (no localStorage, sessionStorage, IndexedDB or cookies), so a browser
-// restart, or closing the last tab, signs out.
+// (same origin only). Each tab also keeps its own sign-in in sessionStorage, which the browser clears when the tab closes, so a reload
+// stays signed in (session/tabStore.ts); nothing goes to localStorage, IndexedDB or cookies, and closing every tab, or the browser,
+// signs out.
 //  - A new tab (or one restored from the back/forward cache) asks, with a fresh nonce, for the session of its profile (Platform
 //    network + forum contract); a signed-in tab answers with the minimal material, and the asking tab signs in with it through the
 //    normal sign-in path (a seed: discovery's key-0 lookup, then signInWithSeed; a key: signInWithKeyBytes), checked on chain again.
@@ -31,7 +32,7 @@ const BASE58_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SEEN_LIMIT = 64;
 
 /** What a tab needs to sign in again as the same identity with the same key: a seed's entropy, else the key itself. */
-interface Material {
+export interface Material {
   source: SessionSource;
   identityId: string;
   keyId: number;
@@ -265,7 +266,7 @@ function materialOf(s: Session): Material | null {
 }
 
 /** Signs in with the material through the normal sign-in functions; they take ownership of the bytes (wiped on failure by the caller). */
-async function rebuild(m: Material, port: PlatformPort): Promise<Session> {
+export async function rebuild(m: Material, port: PlatformPort): Promise<Session> {
   if (m.entropy) {
     let wallet: SeedWallet;
     try {

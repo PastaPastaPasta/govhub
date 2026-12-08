@@ -27,9 +27,11 @@ public infrastructure the app talks to are run by other people, and this project
 
 ## What stays in your browser
 
-Your recovery phrase or key is held in memory while you're signed in. It's never saved to disk. If you have several govhub
-tabs open, they pass it to each other in memory, so a new tab doesn't ask you to sign in again. Closing the last tab or
-restarting the browser signs you out.
+Your recovery phrase or key is held in memory while you're signed in. Each tab also keeps it in its session storage, so
+reloading the page keeps you signed in; the browser clears that when you close the tab. If your browser is set to reopen
+your tabs when it starts, it may keep it, and save it to disk, along with those tabs. If you have several govhub tabs open,
+they pass it to each other in memory, so a new tab doesn't ask you to sign in again. Signing out removes it from every open
+tab. Closing the last tab or restarting the browser signs you out.
 
 Some things are saved in the browser's local storage so the app works the next time you open it:
 

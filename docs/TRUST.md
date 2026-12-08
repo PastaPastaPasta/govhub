@@ -852,6 +852,10 @@ privacy").
      for your identity key.
    - Sharing is turned off when the app is served from a sub-path, such as a shared GitHub Pages origin.
    - The masternode keyring and passkey outputs stay in their own tab.
+   - Each tab also keeps its sign-in (the same material, or a Dash Wallet grant's key) in sessionStorage, so a reload stays
+     signed in (`apps/web/src/session/tabStore.ts`). The browser clears it when the tab closes, but a browser that restores
+     its tabs on start may write it to disk with them. Same-origin scripts can read it, as they can ask a tab for it. An
+     explicit sign-out removes it from every open tab, and a copy older than the last sign-out is never used.
 7. **The "confirmed" vote status rests on the bridge,** and the status says so. Other bridges and relays you configured are named
    when they agree; a second source run by the same operator is no more independent (6.2).
 8. **Freshness of Platform reads is not checked** (6.6). Freshness of Core facts depends on the local clock (2.4).
