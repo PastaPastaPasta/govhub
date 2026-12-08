@@ -55,15 +55,18 @@ test.describe('@record', () => {
     const ctx = await browser.newContext();
     await testnetProfile(ctx);
     const rec = await record(ctx, BASE);
-    const page = await ctx.newPage();
-    await page.goto('/?fixtures=0');
-    await expect(page.getByTestId('proposal-card').first()).toBeVisible({ timeout: 60_000 });
-    await page.waitForTimeout(8000); // the background collateral checks of the list
-    const r = await settle(page);
-    expect(r.level).toBe('verified');
-    await r.drawer.getByTestId('votes-check').locator(':scope > summary').click();
-    await page.waitForTimeout(3000);
-    await closeContext(ctx);
+    try {
+      const page = await ctx.newPage();
+      await page.goto('/?fixtures=0');
+      await expect(page.getByTestId('proposal-card').first()).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(8000); // the background collateral checks of the list
+      const r = await settle(page);
+      expect(r.level).toBe('verified');
+      await r.drawer.getByTestId('votes-check').locator(':scope > summary').click();
+      await page.waitForTimeout(3000);
+    } finally {
+      await closeContext(ctx);
+    }
     saveRecording(REC, rec.done());
   });
 });
@@ -83,8 +86,14 @@ test.describe('tamper (replayed Testnet session)', () => {
   // every context a scenario opens is closed with its routes drained, also when the scenario ends (or fails) with it still open
   const opened = new Set<BrowserContext>();
   test.afterEach(async () => {
-    for (const ctx of [...opened]) await closeContext(ctx);
-    opened.clear();
+    // each closed context leaves the set ('close' below); one that fails to close doesn't keep the others open
+    const failures: unknown[] = [];
+    while (opened.size) {
+      const ctx = opened.values().next().value!;
+      opened.delete(ctx);
+      await closeContext(ctx).catch((e: unknown) => failures.push(e));
+    }
+    if (failures.length) throw failures[0];
   });
 
   async function open(browser: import('@playwright/test').Browser, ...tampers: Array<Tamper | { overrides: Record<string, unknown> }>): Promise<{ page: Page; r: Replay; errors: string[]; ctx: BrowserContext }> {
