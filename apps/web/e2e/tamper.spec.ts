@@ -134,6 +134,14 @@ test.describe('tamper (replayed Testnet session)', () => {
     return createHash('sha256').update('govhub-voteset-v1\n' + rows.map(([id, v]) => `${id}|${v.outcome}|${v.time}\n`).join('')).digest('hex');
   };
 
+  test('closing a context while it is still loading a worker script does not fail the test (#95)', async ({ browser }) => {
+    const { page, ctx } = await open(browser);
+    const worker = ctx.waitForEvent('request', (q) => /\/assets\/[^/]*worker[^/]*\.js$/.test(new URL(q.url()).pathname));
+    await page.goto('/?fixtures=0', { waitUntil: 'commit' });
+    await worker;
+    await closeContext(ctx);
+  });
+
   test('baseline: the untampered replay settles on Verified (the harness can produce it)', async ({ browser }) => {
     const { page, r, errors } = await open(browser);
     const s = await settle(page);

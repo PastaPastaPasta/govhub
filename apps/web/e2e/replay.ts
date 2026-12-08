@@ -62,20 +62,44 @@ async function installClock(ctx: BrowserContext, base: string, start: number) {
   const shim = clockShim(start);
   await ctx.addInitScript({ content: shim });
   // the workers are module scripts from the preview server: their first import is the shim, so it runs before any of their modules
-  await ctx.route(`${base}${SHIM_PATH}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: shim }));
-  await ctx.route((u) => u.href.startsWith(base) && /\/assets\/[^/]*worker[^/]*\.js$/.test(u.pathname), async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
+  await route(ctx, `${base}${SHIM_PATH}`, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: shim }));
+  await route(ctx, (u) => u.href.startsWith(base) && /\/assets\/[^/]*worker[^/]*\.js$/.test(u.pathname), async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
+  });
+}
+
+/** The route handlers of each context that are still running (see `closeContext`). */
+const running = new WeakMap<BrowserContext, Set<Promise<unknown>>>();
+
+/** `ctx.route`, with the handler's runs tracked until they finish. Its errors still reach Playwright (and fail the test). */
+function route(ctx: BrowserContext, url: Parameters<BrowserContext['route']>[0], handler: (route: Route) => Promise<unknown> | unknown) {
+  let set = running.get(ctx);
+  if (!set) running.set(ctx, (set = new Set()));
+  const own = set;
+  return ctx.route(url, (r) => {
+    const run = (async () => handler(r))();
+    own.add(run);
+    void run.then(
+      () => own.delete(run),
+      () => own.delete(run),
+    );
+    return run;
   });
 }
 
 /**
- * Closes a context whose requests go through these routes. The app keeps loading in the background (a worker script can still be
- * on its way when a test has read what it needs), and closing the context under a handler that is between `route.fetch()` and
- * `res.text()` disposes the response and fails the test. Removing the routes first waits for every handler that is running to finish.
+ * Closes a context whose requests go through these routes. A test is often done while the app is still loading in the background (a
+ * worker script on its way), and closing the context under a handler that is between `route.fetch()` and `res.text()` disposes the
+ * response and fails the test (#95). So: every page leaves the app first (about:blank ends its workers and requests; answering a
+ * request that is gone is a no-op), then every handler still running finishes, and only then does the context close.
+ * (`unrouteAll({ behavior: 'wait' })` is not enough: while it waits, another handler finishing lifts the interception and the request
+ * still being answered is continued under it, "Route is already handled!".)
  */
 export async function closeContext(ctx: BrowserContext) {
-  await ctx.unrouteAll({ behavior: 'wait' });
+  for (const page of ctx.pages()) await page.goto('about:blank');
+  const set = running.get(ctx);
+  while (set?.size) await Promise.allSettled([...set]);
   await ctx.close();
 }
 
@@ -124,7 +148,7 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
   const next = new Map<string, number>();
   const { r, tampers } = newReplay();
   await installClock(ctx, base, rec.recordedAt);
-  await ctx.route(external(base), async (route: Route) => {
+  await route(ctx, external(base), async (route: Route) => {
     const req = route.request();
     const post = postOf(req);
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' } });
@@ -169,7 +193,7 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
   // a whole second (plus a little): the replay's "now" in seconds is then the recording's
   const rec: Recording = { recordedAt: Math.floor(Date.now() / 1000) * 1000 + 100, entries: [] };
   await installClock(ctx, base, rec.recordedAt);
-  await ctx.route(external(base), async (route) => {
+  await route(ctx, external(base), async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.continue();
     const headers = Object.fromEntries(Object.entries(req.headers()).filter(([k]) => !k.startsWith(':') && !/^(host|content-length|origin|referer|cookie)$/i.test(k)));
@@ -209,7 +233,7 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
  */
 export async function liveTamper(ctx: BrowserContext, base: string): Promise<Replay> {
   const { r, tampers } = newReplay();
-  await ctx.route(external(base), async (route) => {
+  await route(ctx, external(base), async (route: Route) => {
     const req = route.request();
     const post = req.postDataBuffer() ?? Buffer.alloc(0);
     const ask = (out: { status: number; headers: Record<string, string>; body: Buffer }): ReturnType<Tamper> => {
