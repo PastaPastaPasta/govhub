@@ -99,6 +99,14 @@ const CONTENT: readonly Step['id'][] = ['hash', 'fields'];
  * at least the fee to the gov hash. Anything nodes could cause (altered bytes, a low confirmation count, a second node disagreeing,
  * an unreachable network, or every node asked answering NOT_FOUND) never fails or hides a proposal.
  */
+/**
+ * Whether the check is final about the collateral's signers (claim method 3): it passed, or failed for a reason in the proposal or
+ * the transaction itself. Not when the transaction couldn't be fetched or nodes disagree about it: an owner may yet show up.
+ */
+export function collateralSettled(v: CollateralVerdict | null | undefined): boolean {
+  return !!v && (v.ok || (!v.inconclusive && !v.steps.some((s) => s.id === 'crosscheck' && s.status === 'fail')));
+}
+
 export function verdictFailure(v: CollateralVerdict): string | null {
   if (v.ok) return null;
   // Without the transaction (inconclusive), or with nodes disagreeing about it, only the content check (no network) can fail.

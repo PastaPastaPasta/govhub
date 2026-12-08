@@ -30,6 +30,7 @@ import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuratio
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
 import { deriveRow } from '../lib/view.ts';
 import { isLowerBound } from '../verify/chain.ts';
+import { collateralSettled } from '../verify/collateral.ts';
 import { paymentsFact, thresholdFact } from '../verify/facts.ts';
 import { useKeyring } from '../voting/KeyringContext.tsx';
 
@@ -344,7 +345,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                   'The proposal’s link isn’t shown: its data didn’t pass the hash check.'
                 ) : p.url && !urlHost(p.url) ? (
                   'The proposal’s link isn’t a web address.'
-                ) : (!!trust.collateral.verdict && !own.loading && !own.error && !ownerId) || (post.current && post.state && !post.state.post && !post.state.error) ? (
+                ) : (collateralSettled(trust.collateral.verdict) && !own.loading && !own.error && !ownerId) || (post.current && post.state && !post.state.post && !post.state.error) ? (
                   'The owner set no description.'
                 ) : (
                   // still reading who owns it (only a passed collateral check rules out a method-3 owner) or their description, or a read failed
