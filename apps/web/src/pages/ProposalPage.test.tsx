@@ -306,6 +306,7 @@ describe('ProposalView without a description posted here', () => {
   it('claims nothing while the owner or their description is still being read, or when the read failed', async () => {
     const cases: Array<Partial<typeof who>> = [
       { collateral: { verdict: null } },
+      { collateral: { verdict: null, error: 'boom' } },
       { collateral: CHECKED, own: { verdict: null, loading: true, error: null } },
       { collateral: CHECKED, own: { verdict: null, loading: false, error: 'offline' } },
       { collateral: CHECKED, own: OWNED, post: { state: null, current: false } },
@@ -316,12 +317,23 @@ describe('ProposalView without a description posted here', () => {
       Object.assign(who, { collateral: { verdict: null }, own: { verdict: null, loading: false, error: null }, post: { state: null, current: false } }, c);
       const { purpose, none } = await show(SELF);
       expect(purpose).toBe('\u00a0');
-      expect(none).toBeNull();
+      expect(none).toBe('\u00a0');
     }
   });
 
-  it('a link that is no web address says so', async () => {
+  it('a link that is no web address says so, in both places', async () => {
     who.collateral = CHECKED;
-    expect((await show('www.example.org/my-proposal')).purpose).toBe('The proposal’s link isn’t a web address.');
+    const { purpose, none } = await show('www.example.org/my-proposal');
+    expect(purpose).toBe('The proposal’s link isn’t a web address.');
+    expect(none).toBe('The proposal’s link isn’t a web address. The owner can post one here by claiming the proposal.');
+  });
+
+  it('a link that failed the hash check is not shown, and not mistaken for no description', async () => {
+    who.collateral = CHECKED;
+    content.problem = 'url';
+    const { el, none } = await show(OUTSIDE);
+    expect(none).toBe('The proposal’s link isn’t shown: its data didn’t pass the hash check. The owner can post one here by claiming the proposal.');
+    expect(el.querySelector('a.ext')).toBeNull();
+    expect(el.textContent).not.toContain('set no description');
   });
 });
