@@ -76,7 +76,7 @@ vi.mock('@dashevo/evo-sdk', () => ({}));
 // the tabs of these tests share one window: each gets its own sessionStorage, as browser tabs do
 vi.mock('../session/tabStore.ts', async (orig) => {
   const real = await orig<typeof import('../session/tabStore.ts')>();
-  return { ...real, createTabStore: (profile: string) => real.createTabStore(profile, { tab: h.tabStorage, shared: h.shared }) };
+  return { ...real, createTabStore: (profile: string) => real.createTabStore(profile, { tab: h.tabStorage, shared: h.shared, navigation: () => 'reload' }) };
 });
 // the saved keyring's document: present unless `absent` (its contents are never read here: loadKeyring below is the fake)
 vi.mock('@govhub/auth/keyring-evo', () => ({ createEvoKeyringStore: () => ({ get: async () => (h.absent ? null : { ownerId: 'x' }) }) }));

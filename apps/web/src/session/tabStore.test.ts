@@ -71,8 +71,8 @@ const walletSession = (): Session =>
   makeSession({ network: 'testnet', identityId: WALLET_ID, identityIndex: null, keyId: 7, securityLevel: SecurityLevel.HIGH, source: 'wallet', privateKey: granted.slice(), wallet: null, boundContractId: CONTRACT });
 
 /** A tab (its own sessionStorage) of a browser (one localStorage). */
-function tabOf(shared: Storage, tab: Storage = memory(), now = () => Date.now()) {
-  const store = createTabStore(PROFILE, { tab, shared, now });
+function tabOf(shared: Storage, tab: Storage = memory(), now = () => Date.now(), navigation = () => 'reload') {
+  const store = createTabStore(PROFILE, { tab, shared, now, navigation });
   return { tab, store, reload: (p = platform()) => (store.left(), store.restore(p)) };
 }
 
@@ -145,6 +145,17 @@ describe('tabStore: a reload stays signed in', () => {
     expect(tab.store.has()).toBe(false);
     expect(await tab.store.restore(platform())).toBeNull();
     expect(tab.tab.data.size).toBe(0);
+  });
+
+  it('only a browser reload restores it: a closed tab reopened from history, or a new visit in the same tab, soon after, does not', async () => {
+    for (const how of ['back_forward', 'navigate', 'prerender', '']) {
+      const tab = tabOf(memory(), memory(), () => Date.now(), () => how);
+      tab.store.save(keySession());
+      tab.store.left();
+      expect(tab.store.has()).toBe(false);
+      expect(await tab.store.restore(platform())).toBeNull();
+      expect(tab.tab.data.size).toBe(0);
+    }
   });
 
   it('a page never left (a crash; a duplicated tab copying a live one) does not restore it; the back/forward cache does, whatever its age', async () => {
@@ -225,8 +236,8 @@ describe('tabStore: signing out', () => {
   it('another profile’s copy is its own', async () => {
     const shared = memory();
     const tab = memory();
-    const mainnet = createTabStore('mainnet:FORUM', { tab, shared });
-    const testnet = createTabStore(PROFILE, { tab, shared });
+    const mainnet = createTabStore('mainnet:FORUM', { tab, shared, navigation: () => 'reload' });
+    const testnet = createTabStore(PROFILE, { tab, shared, navigation: () => 'reload' });
     testnet.save(keySession());
     mainnet.signedOut();
     testnet.left();
@@ -257,7 +268,7 @@ describe('tabStore: what is kept', () => {
     ]) {
       const tab = memory();
       tab.setItem(`govhub.session.v2:${PROFILE}`, bad);
-      const store = createTabStore(PROFILE, { tab, shared: memory() });
+      const store = createTabStore(PROFILE, { tab, shared: memory(), navigation: () => 'reload' });
       expect(await store.restore(platform())).toBeNull();
       expect(tab.data.size).toBe(0);
     }

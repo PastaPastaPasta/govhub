@@ -135,6 +135,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const session = (forum.session as Partial<AppAuthSession> | null)?.auth ?? null;
   const { signIn: forumSignIn, signOut: forumSignOut } = forum;
+  // Bumped, synchronously, by every sign-in, sign-out and session drop in this tab: a kept sign-in still being restored from before
+  // one of them is dropped (`current` below only follows the render).
+  const sessionGen = useRef(0);
+  const cancelKept = useRef<() => void>(() => {});
   const signOutHere = useCallback(() => {
     sessionGen.current++;
     forumSignOut(); // closes the app session, which ends the auth session (wipes the key and the seed)
@@ -144,10 +148,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     current.current = session;
   }, [session]);
-  // Bumped, synchronously, by every sign-in, sign-out and session drop in this tab: a kept sign-in still being restored from before
-  // one of them is dropped (`current` above only follows the render).
-  const sessionGen = useRef(0);
-  const cancelKept = useRef<() => void>(() => {});
   // A wallet key disabled on Platform ends that session, in this tab only (wallet sessions are never shared with other tabs). A
   // session already replaced or signed out was ended synchronously then, so its late failure changes nothing; a sign-in the user
   // has started in the sheet meanwhile stays open.

@@ -853,9 +853,10 @@ privacy").
    - Sharing is turned off when the app is served from a sub-path, such as a shared GitHub Pages origin.
    - The masternode keyring and passkey outputs stay in their own tab.
    - Each tab also keeps its sign-in (the same material, or a Dash Wallet grant's key) in sessionStorage, so a reload stays
-     signed in (`apps/web/src/session/tabStore.ts`). Only a reload within a minute of leaving the page, or the back/forward
-     cache, restores it; a tab reopened from history, restored at browser start, duplicated, or left without `pagehide`
-     (a crash) comes up signed out and drops it.
+     signed in (`apps/web/src/session/tabStore.ts`). Only a load the browser reports as a reload (Navigation Timing
+     `type: 'reload'`) within 30 s of the `pagehide` that stamped it, or the back/forward cache, restores it. A tab reopened
+     from history, restored at browser start, duplicated, or left without `pagehide` (a crash) comes up signed out and drops
+     it. This rests on browsers reporting those loads as something other than a reload.
    - sessionStorage is not memory: Chromium writes it to the profile's on-disk session storage and Firefox to its
      session-restore file, by default, and the plaintext seed entropy or key can stay on disk after the tab closes.
    - Same-origin scripts can read it, as they can ask a tab for it; it now includes a Dash Wallet key, which no other tab

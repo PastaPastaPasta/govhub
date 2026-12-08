@@ -2,11 +2,11 @@
 //  - One entry per profile (Platform network + forum contract): what tabShare.ts hands another tab (a seed's entropy, else the key),
 //    or a wallet (App Connect) grant's key, which the other tabs never get. A restored entry signs in again through the normal
 //    sign-in path, checked on chain (a wallet key: still on the identity, enabled, bound, and this key).
-//  - Only a reload restores it. `pagehide` stamps the entry with the time the page was left; a page that loads more than
-//    LEFT_TTL_MS after that, or without the stamp, does not restore it and drops it. So a tab reopened later from the browser's
-//    history ("reopen closed tab", tabs restored when the browser starts, a crash) or a duplicated tab (it copies sessionStorage
-//    while the original still runs) comes up signed out. A page shown again from the back/forward cache restores it whatever its age:
-//    such a page never outlives its tab.
+//  - Only a reload restores it: a load the browser reports as a reload (Navigation Timing `type`), within LEFT_TTL_MS of the
+//    `pagehide` that stamped the entry. Any other load drops it: a tab reopened from the browser's history ("reopen closed tab"),
+//    tabs restored when the browser starts, a crash (no stamp), a duplicated tab (it copies sessionStorage while the original still
+//    runs: no stamp), or a new navigation to the site in the same tab. A page shown again from the back/forward cache restores it
+//    whatever its age: such a page never outlives its tab.
 //  - An explicit sign-out removes it in the tab that signs out and in every open tab that hears it (tabShare.ts), and raises a
 //    sign-out epoch in localStorage (a counter, no secret, no clock): an entry saved under an older epoch is never restored, also in a
 //    tab that missed the message (asleep in the back/forward cache), nor is a restore that was under way when it rose.
@@ -19,7 +19,7 @@ import { rebuild as rebuildShared, type Material } from './tabShare.ts';
 const KEY = 'govhub.session.v2:';
 const EPOCH = 'govhub.signOutEpoch:';
 /** How long after leaving a page its reload may still restore the sign-in. */
-export const LEFT_TTL_MS = 60_000;
+export const LEFT_TTL_MS = 30_000;
 const SOURCES: readonly SessionSource[] = ['seed', 'key', 'passkey', 'wallet'];
 const BASE58_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -52,6 +52,14 @@ const tabStorage = (): Store | null => {
     return null;
   }
 };
+/** How this page was loaded (Navigation Timing): 'reload', 'navigate', 'back_forward' or 'prerender'; '' when unknown. */
+const navigationType = (): string => {
+  try {
+    return (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ?? '';
+  } catch {
+    return '';
+  }
+};
 const sharedStorage = (): Store | null => {
   try {
     return globalThis.localStorage ?? null;
@@ -78,7 +86,8 @@ export interface TabStore {
   restore(platform: () => Promise<PlatformPort>, o?: { fromCache?: boolean }): Promise<Session | null>;
 }
 
-export function createTabStore(profile: string, o: { tab?: Store | null; shared?: Store | null; now?: () => number } = {}): TabStore {
+export function createTabStore(profile: string, o: { tab?: Store | null; shared?: Store | null; now?: () => number; navigation?: () => string } = {}): TabStore {
+  const navigation = o.navigation ?? navigationType;
   const tab = o.tab === undefined ? tabStorage() : o.tab;
   const shared = o.shared === undefined ? sharedStorage() : o.shared;
   const now = o.now ?? Date.now;
@@ -108,8 +117,9 @@ export function createTabStore(profile: string, o: { tab?: Store | null; shared?
     }
     return raw ? parseEntry(raw) : null;
   };
-  /** Saved under the current epoch, and either shown again from the back/forward cache or reloaded soon after it was left. */
-  const fresh = (e: Entry, fromCache: boolean) => e.epoch === epoch() && (fromCache || (e.leftAt !== undefined && Math.abs(now() - e.leftAt) <= LEFT_TTL_MS));
+  /** Saved under the current epoch, and either shown again from the back/forward cache or reloaded (a browser reload) soon after it was left. */
+  const fresh = (e: Entry, fromCache: boolean) =>
+    e.epoch === epoch() && (fromCache || (navigation() === 'reload' && e.leftAt !== undefined && Math.abs(now() - e.leftAt) <= LEFT_TTL_MS));
   /** The entry, if this load may restore it; otherwise it is dropped. */
   const usable = (fromCache: boolean): Entry | null => {
     const e = read();

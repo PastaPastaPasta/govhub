@@ -28,8 +28,9 @@ public infrastructure the app talks to are run by other people, and this project
 ## What stays in your browser
 
 Your recovery phrase or key (or a Dash Wallet sign-in's key) is held in memory while you're signed in. Each tab also keeps
-it in its session storage, so reloading the page keeps you signed in. Only a reload, or going back to the page, uses it: a
-tab reopened later from the browser's history, or brought back when the browser restarts, comes up signed out and drops it.
+it in its session storage, so reloading the page keeps you signed in. Only a reload (within 30 seconds of leaving the page),
+or going back to the page, uses it: a closed tab you reopen, tabs the browser brings back when it restarts, or a new visit to
+the site in the same tab come up signed out and drop it.
 The browser clears session storage when the tab closes, but it is not only in memory: browsers write it to disk (Chrome in
 its profile's session storage files, Firefox in its session-restore file), and the bytes can stay on disk for a while after
 the tab is gone. On a computer other people use, sign out before you leave. If you have several govhub tabs open, they pass

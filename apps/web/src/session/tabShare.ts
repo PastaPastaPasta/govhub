@@ -214,6 +214,12 @@ export function createTabShare(o: TabShareOptions): TabShare {
       return;
     }
     if (g !== gen || !live()) return s.end();
+    // signed in as that same login meanwhile (this tab's kept copy, restored first): keep it, it is the same
+    const now = liveSession();
+    if (now && now.identityId === s.identityId && now.keyId === s.keyId) {
+      o.restoring?.(false);
+      return s.end();
+    }
     o.adopt(s);
     o.restoring?.(false);
   }
