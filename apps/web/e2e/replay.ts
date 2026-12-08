@@ -97,10 +97,13 @@ function route(ctx: BrowserContext, url: Parameters<BrowserContext['route']>[0],
  * still being answered is continued under it, "Route is already handled!".)
  */
 export async function closeContext(ctx: BrowserContext) {
-  for (const page of ctx.pages()) await page.goto('about:blank');
+  // a page that can't leave (crashed, or a navigation of a test that timed out) still has its handlers drained and its context closed
+  let left: unknown;
+  for (const page of ctx.pages()) await page.goto('about:blank').catch((e: unknown) => (left ??= e));
   const set = running.get(ctx);
   while (set?.size) await Promise.allSettled([...set]);
   await ctx.close();
+  if (left) throw left;
 }
 
 /** Response headers a fulfilled route may set (no HTTP/2 pseudo-headers or transfer framing), with CORS open for the worker. */
@@ -148,10 +151,10 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
   const next = new Map<string, number>();
   const { r, tampers } = newReplay();
   await installClock(ctx, base, rec.recordedAt);
-  await route(ctx, external(base), async (route: Route) => {
-    const req = route.request();
+  await route(ctx, external(base), async (rt: Route) => {
+    const req = rt.request();
     const post = postOf(req);
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' } });
+    if (req.method() === 'OPTIONS') return rt.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' } });
     const k = keyOf(req.method(), req.url(), post);
     const list = index.get(k);
     const i = next.get(k) ?? 0;
@@ -166,9 +169,9 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
       } catch (err) {
         // a broken tamper must fail the test, not leave the request hanging
         r.misses.push(`tamper threw on ${req.url().slice(0, 100)}: ${(err as Error).message}`);
-        return route.abort('failed');
+        return rt.abort('failed');
       }
-      if (v === 'abort') return route.abort('connectionrefused');
+      if (v === 'abort') return rt.abort('connectionrefused');
       if (v) {
         out = { status: v.status ?? out.status, headers: v.headers ?? out.headers, body: v.body ?? out.body };
         break;
@@ -176,10 +179,10 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
     }
     if (!out.status) {
       r.misses.push(`${req.method()} ${req.url().replace(NODE_HOST, 'node:/').slice(0, 140)}`);
-      return route.abort('connectionrefused');
+      return rt.abort('connectionrefused');
     }
     r.served.push(req.url());
-    return route.fulfill({ status: out.status, headers: replayHeaders(out.headers), body: out.body });
+    return rt.fulfill({ status: out.status, headers: replayHeaders(out.headers), body: out.body });
   });
   return r;
 }
@@ -193,9 +196,9 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
   // a whole second (plus a little): the replay's "now" in seconds is then the recording's
   const rec: Recording = { recordedAt: Math.floor(Date.now() / 1000) * 1000 + 100, entries: [] };
   await installClock(ctx, base, rec.recordedAt);
-  await route(ctx, external(base), async (route: Route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.continue();
+  await route(ctx, external(base), async (rt: Route) => {
+    const req = rt.request();
+    if (req.method() === 'OPTIONS') return rt.continue();
     const headers = Object.fromEntries(Object.entries(req.headers()).filter(([k]) => !k.startsWith(':') && !/^(host|content-length|origin|referer|cookie)$/i.test(k)));
     const ctl = new AbortController();
     try {
@@ -219,9 +222,9 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
       const out = Buffer.concat(chunks);
       const h = Object.fromEntries(res.headers.entries());
       rec.entries.push({ method: req.method(), url: req.url(), post: body?.toString('base64') ?? '', status: res.status, headers: h, body: out.toString('base64') });
-      await route.fulfill({ status: res.status, headers: replayHeaders(h), body: out });
+      await rt.fulfill({ status: res.status, headers: replayHeaders(h), body: out });
     } catch {
-      await route.abort('connectionrefused');
+      await rt.abort('connectionrefused');
     }
   });
   return { done: () => rec };
@@ -233,8 +236,8 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
  */
 export async function liveTamper(ctx: BrowserContext, base: string): Promise<Replay> {
   const { r, tampers } = newReplay();
-  await route(ctx, external(base), async (route: Route) => {
-    const req = route.request();
+  await route(ctx, external(base), async (rt: Route) => {
+    const req = rt.request();
     const post = req.postDataBuffer() ?? Buffer.alloc(0);
     const ask = (out: { status: number; headers: Record<string, string>; body: Buffer }): ReturnType<Tamper> => {
       for (const t of tampers) {
@@ -249,22 +252,22 @@ export async function liveTamper(ctx: BrowserContext, base: string): Promise<Rep
       }
       return null;
     };
-    if (req.method() === 'OPTIONS') return route.continue();
-    if (/\/subscribe[A-Za-z]+$/.test(req.url())) return ask({ status: 0, headers: {}, body: Buffer.alloc(0) }) === 'abort' ? route.abort('connectionrefused') : route.continue();
+    if (req.method() === 'OPTIONS') return rt.continue();
+    if (/\/subscribe[A-Za-z]+$/.test(req.url())) return ask({ status: 0, headers: {}, body: Buffer.alloc(0) }) === 'abort' ? rt.abort('connectionrefused') : rt.continue();
     let res, body;
     try {
-      res = await route.fetch();
+      res = await rt.fetch();
       body = await res.body();
     } catch {
       // unreachable, or the page or context closed meanwhile
-      return route.abort('connectionrefused').catch(() => {});
+      return rt.abort('connectionrefused').catch(() => {});
     }
     const out = { status: res.status(), headers: res.headers(), body };
     const v = ask(out);
-    if (v === 'abort') return route.abort('connectionrefused');
+    if (v === 'abort') return rt.abort('connectionrefused');
     r.served.push(req.url());
-    if (!v) return route.fulfill({ response: res, body: out.body });
-    return route.fulfill({ status: v.status ?? out.status, headers: replayHeaders(v.headers ?? out.headers), body: v.body ?? out.body });
+    if (!v) return rt.fulfill({ response: res, body: out.body });
+    return rt.fulfill({ status: v.status ?? out.status, headers: replayHeaders(v.headers ?? out.headers), body: v.body ?? out.body });
   });
   return r;
 }

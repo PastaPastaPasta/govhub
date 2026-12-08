@@ -136,7 +136,7 @@ test.describe('tamper (replayed Testnet session)', () => {
 
   test('closing a context while it is still loading a worker script does not fail the test (#95)', async ({ browser }) => {
     const { page, ctx } = await open(browser);
-    const worker = ctx.waitForEvent('request', (q) => /\/assets\/[^/]*worker[^/]*\.js$/.test(new URL(q.url()).pathname));
+    const worker = ctx.waitForEvent('request', { predicate: (q) => /\/assets\/[^/]*worker[^/]*\.js$/.test(new URL(q.url()).pathname), timeout: 30_000 });
     await page.goto('/?fixtures=0', { waitUntil: 'commit' });
     await worker;
     await closeContext(ctx);
