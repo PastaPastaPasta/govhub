@@ -348,7 +348,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                 ) : (collateralSettled(trust.collateral.verdict) && !own.loading && !own.error && !ownerId) || (post.current && post.state && !post.state.post && !post.state.error) ? (
                   'The owner set no description.'
                 ) : (
-                  // still reading who owns it (only a passed collateral check rules out a method-3 owner) or their description, or a read failed
+                  // still reading who owns it (only a final collateral check rules out a method-3 owner) or their description, or a read failed
                   // (said above): the line keeps its place
                   '\u00a0'
                 )}
