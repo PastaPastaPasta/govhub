@@ -259,7 +259,7 @@ describe('ProposalView before and without its record', () => {
 describe('ProposalView without a description posted here', () => {
   const SELF = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
   const OUTSIDE = 'https://www.dashcentral.org/p/some-proposal';
-  const CHECKED = { verdict: { inputKeys: [] } };
+  const CHECKED = { verdict: { ok: true, steps: [], inputKeys: [] } };
   const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
   const show = async (url: string) => {
     const { el } = await view(proposal({ url, startEpoch: NOW - 10 * DAY, endEpoch: NOW + 80 * DAY }), { estTime: NOW + 5 * DAY, report: null });
@@ -294,6 +294,11 @@ describe('ProposalView without a description posted here', () => {
     expect(el.querySelector('[data-testid="about-owner-none"]')!.textContent).toBe('The owner hasn’t posted a description here. The owner can post a description here by claiming the proposal.');
   });
 
+  it('a collateral check that failed for a reason of its own rules out a method-3 owner', async () => {
+    who.collateral = { verdict: { ok: false, steps: [{ id: 'collateral', status: 'fail' }] } };
+    expect((await show(SELF)).purpose).toBe('The owner set no description.');
+  });
+
   it('a claimed proposal whose owner posted nothing: says so once the read is done, without offering the claim', async () => {
     who.collateral = CHECKED;
     who.own = OWNED;
@@ -307,6 +312,8 @@ describe('ProposalView without a description posted here', () => {
     const cases: Array<Partial<typeof who>> = [
       { collateral: { verdict: null } },
       { collateral: { verdict: null, error: 'boom' } },
+      { collateral: { verdict: { ok: false, inconclusive: true, steps: [] } } },
+      { collateral: { verdict: { ok: false, steps: [{ id: 'crosscheck', status: 'fail' }] } } },
       { collateral: CHECKED, own: { verdict: null, loading: true, error: null } },
       { collateral: CHECKED, own: { verdict: null, loading: false, error: 'offline' } },
       { collateral: CHECKED, own: OWNED, post: { state: null, current: false } },

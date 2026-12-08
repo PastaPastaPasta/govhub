@@ -40,6 +40,7 @@ import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts'
 import { deriveRow } from '../lib/view.ts';
 import { isShortLink, useResolvedLink } from '../lib/links.ts';
 import { isLowerBound } from '../verify/chain.ts';
+import { collateralSettled } from '../verify/collateral.ts';
 import { paymentsFact, thresholdFact } from '../verify/facts.ts';
 
 export function ProposalByHash() {
@@ -270,7 +271,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   const hasPost = !!(post.state?.post && post.state.body !== null);
   // known to have no description here: no owner once the collateral check has passed (it can reveal one; a failed check can't rule
   // one out), or the owner's post read cleanly and absent; until then nothing claims there is none
-  const noOwner = !!trust.collateral.verdict && !own.loading && !own.error && !ownerId;
+  const noOwner = collateralSettled(trust.collateral.verdict) && !own.loading && !own.error && !ownerId;
   const noneKnown = noOwner || !!(post.current && post.state && !post.state.post && !post.state.error);
   const notWeb = !!p.url && !urlHost(p.url);
   const words = useReadableTitle(p.name);
