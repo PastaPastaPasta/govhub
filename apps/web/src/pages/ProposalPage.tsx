@@ -269,8 +269,8 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   const titleReady = ownerPage !== undefined || !row.content.ok;
   const ownerTitle = page?.page.title ?? null;
   const hasPost = !!(post.state?.post && post.state.body !== null);
-  // known to have no description here: no owner once the collateral check has passed (it can reveal one; a failed check can't rule
-  // one out), or the owner's post read cleanly and absent; until then nothing claims there is none
+  // known to have no description here: no owner once the collateral check is final (it can reveal one; an unreachable or split
+  // check can't rule one out), or the owner's post read cleanly and absent; until then nothing claims there is none
   const noOwner = collateralSettled(trust.collateral.verdict) && !own.loading && !own.error && !ownerId;
   const noneKnown = noOwner || !!(post.current && post.state && !post.state.post && !post.state.error);
   const notWeb = !!p.url && !urlHost(p.url);
