@@ -81,6 +81,8 @@ export interface TabShareOptions {
   adopt(s: Session): void;
   /** Signs this tab out (another tab signed out explicitly); called only while this tab has a session. */
   drop(): void;
+  /** Another tab signed out explicitly, whether or not this tab has a session (a kept sign-in being restored is dropped too). */
+  heardSignOut?(): void;
   /** True while a received session is being rebuilt (a short "restoring" state). */
   restoring?(on: boolean): void;
   /** Another tab locked the keyring (also: a session taken over says locked): close it here and wipe its keys, now. */
@@ -166,6 +168,7 @@ export function createTabShare(o: TabShareOptions): TabShare {
     if (m.type === 'signout') {
       supersede();
       if (liveSession()) o.drop();
+      o.heardSignOut?.();
       return;
     }
     if (!o.live()) return wipeLoose(data); // fixture mode opens only the demo keyring: nothing to lock

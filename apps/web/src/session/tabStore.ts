@@ -1,26 +1,34 @@
-// This tab's sign-in, kept across a reload. The browser keeps sessionStorage per tab and clears it when the tab closes, so a reload
-// (or a page restored from the back/forward cache) comes back signed in, and closing the tab or the browser still signs out. A browser
-// set to restore its tabs on start may restore this with them, as it restores the tabs themselves.
+// This tab's sign-in, kept across a reload (sessionStorage: per tab, cleared by the browser when the tab closes).
 //  - One entry per profile (Platform network + forum contract): what tabShare.ts hands another tab (a seed's entropy, else the key),
-//    plus a wallet (App Connect) grant's key, which the other tabs never get. A restored entry signs in again through the normal
+//    or a wallet (App Connect) grant's key, which the other tabs never get. A restored entry signs in again through the normal
 //    sign-in path, checked on chain (a wallet key: still on the identity, enabled, bound, and this key).
-//  - An explicit sign-out removes it in the tab that signs out and in every open tab that hears it (tabShare.ts), and marks the time
-//    in localStorage (`signedOutAt`, no secret): an entry saved before it is never restored, so a tab that missed the message (asleep
-//    in the back/forward cache) stays signed out too.
+//  - Only a reload restores it. `pagehide` stamps the entry with the time the page was left; a page that loads more than
+//    LEFT_TTL_MS after that, or without the stamp, does not restore it and drops it. So a tab reopened later from the browser's
+//    history ("reopen closed tab", tabs restored when the browser starts, a crash) or a duplicated tab (it copies sessionStorage
+//    while the original still runs) comes up signed out. A page shown again from the back/forward cache restores it whatever its age:
+//    such a page never outlives its tab.
+//  - An explicit sign-out removes it in the tab that signs out and in every open tab that hears it (tabShare.ts), and raises a
+//    sign-out epoch in localStorage (a counter, no secret, no clock): an entry saved under an older epoch is never restored, also in a
+//    tab that missed the message (asleep in the back/forward cache), nor is a restore that was under way when it rose.
 //  - The masternode keyring's lock is not kept: a reloaded tab starts locked and opens it only when an open tab says unlocked.
-// The material is never logged; bytes decoded from an entry are wiped once used.
+// The material is never logged; bytes decoded from an entry are wiped once used. The browser may write sessionStorage to disk (see
+// docs/privacy.md).
 import { fromBase64, makeSession, privateKeyMatches, SignInError, toBase64, wipe, type PlatformPort, type Session, type SessionSource } from '@govhub/auth';
 import { rebuild as rebuildShared, type Material } from './tabShare.ts';
 
-const KEY = 'govhub.session.v1:';
-const SIGNED_OUT = 'govhub.signedOutAt:';
+const KEY = 'govhub.session.v2:';
+const EPOCH = 'govhub.signOutEpoch:';
+/** How long after leaving a page its reload may still restore the sign-in. */
+export const LEFT_TTL_MS = 60_000;
 const SOURCES: readonly SessionSource[] = ['seed', 'key', 'passkey', 'wallet'];
 const BASE58_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 interface Entry {
-  v: 1;
-  /** ms: when it was saved (an explicit sign-out after this time voids it) */
-  at: number;
+  v: 2;
+  /** the sign-out epoch it was saved under */
+  epoch: number;
+  /** ms: when the page was left (pagehide); absent while it is open */
+  leftAt?: number;
   source: SessionSource;
   identityId: string;
   keyId: number;
@@ -55,14 +63,19 @@ const sharedStorage = (): Store | null => {
 export interface TabStore {
   /** Keeps `s` for this tab (replacing what was kept). Sessions that cannot be rebuilt (ended) are not kept. */
   save(s: Session): void;
-  /** Whether this tab kept a sign-in (not read further: the first render shows "restoring" rather than "Sign in" for it). */
-  has(): boolean;
-  /** Forgets this tab's copy (a wallet key disabled, a restore that can no longer sign in). */
+  /** Whether this tab kept a sign-in it may restore now (not decoded: the first render shows "restoring" rather than "Sign in"). */
+  has(o?: { fromCache?: boolean }): boolean;
+  /** `pagehide`: stamps the entry with the time (only a reload soon after may restore it). */
+  left(): void;
+  /** Forgets this tab's copy (another tab signed out, a wallet key disabled, a restore that can no longer sign in). */
   forget(): void;
   /** Explicit sign-out: forgets this tab's copy and voids every copy saved before now, in any tab. */
   signedOut(): void;
-  /** The kept session signed in again (checked on chain), or null: none, voided, or it no longer signs in (then forgotten). */
-  restore(platform: () => Promise<PlatformPort>): Promise<Session | null>;
+  /**
+   * The kept session signed in again (checked on chain), or null: none, voided, left too long ago, or it no longer signs in (then
+   * forgotten). `fromCache`: the page came back from the back/forward cache (no time limit).
+   */
+  restore(platform: () => Promise<PlatformPort>, o?: { fromCache?: boolean }): Promise<Session | null>;
 }
 
 export function createTabStore(profile: string, o: { tab?: Store | null; shared?: Store | null; now?: () => number } = {}): TabStore {
@@ -70,11 +83,11 @@ export function createTabStore(profile: string, o: { tab?: Store | null; shared?
   const shared = o.shared === undefined ? sharedStorage() : o.shared;
   const now = o.now ?? Date.now;
   const key = KEY + profile;
-  const outKey = SIGNED_OUT + profile;
-  const signedOutAt = () => {
+  const epochKey = EPOCH + profile;
+  const epoch = () => {
     try {
-      const v = Number(shared?.getItem(outKey));
-      return Number.isFinite(v) ? v : 0;
+      const v = Number(shared?.getItem(epochKey) ?? 0);
+      return Number.isSafeInteger(v) && v >= 0 ? v : 0;
     } catch {
       return 0;
     }
@@ -86,10 +99,30 @@ export function createTabStore(profile: string, o: { tab?: Store | null; shared?
       /* blocked: nothing was kept */
     }
   };
+  const read = (): Entry | null => {
+    let raw: string | null;
+    try {
+      raw = tab?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+    return raw ? parseEntry(raw) : null;
+  };
+  /** Saved under the current epoch, and either shown again from the back/forward cache or reloaded soon after it was left. */
+  const fresh = (e: Entry, fromCache: boolean) => e.epoch === epoch() && (fromCache || (e.leftAt !== undefined && Math.abs(now() - e.leftAt) <= LEFT_TTL_MS));
+  /** The entry, if this load may restore it; otherwise it is dropped. */
+  const usable = (fromCache: boolean): Entry | null => {
+    const e = read();
+    if (!e || !fresh(e, fromCache)) {
+      forget();
+      return null;
+    }
+    return e;
+  };
 
   return {
     save(s) {
-      const e = entryOf(s, Math.max(now(), signedOutAt() + 1));
+      const e = entryOf(s, epoch());
       if (!e) return forget();
       try {
         tab?.setItem(key, JSON.stringify(e));
@@ -97,49 +130,53 @@ export function createTabStore(profile: string, o: { tab?: Store | null; shared?
         forget(); // full or blocked: a reload signs out, as before
       }
     },
-    has() {
+    has(opts) {
+      const e = read();
+      return !!e && fresh(e, !!opts?.fromCache);
+    },
+    left() {
+      const e = read();
+      if (!e) return;
       try {
-        return !!tab?.getItem(key);
+        tab?.setItem(key, JSON.stringify({ ...e, leftAt: now() }));
       } catch {
-        return false;
+        forget();
       }
     },
     forget,
     signedOut() {
       forget();
       try {
-        shared?.setItem(outKey, String(Math.max(now(), signedOutAt() + 1)));
+        shared?.setItem(epochKey, String(epoch() + 1));
       } catch {
         /* blocked: the open tabs still hear the sign-out */
       }
     },
-    async restore(platform) {
-      let raw: string | null;
+    async restore(platform, opts) {
+      const e = usable(!!opts?.fromCache);
+      if (!e) return null;
+      let s: Session;
       try {
-        raw = tab?.getItem(key) ?? null;
-      } catch {
-        return null;
-      }
-      if (!raw) return null;
-      const e = parseEntry(raw);
-      if (!e || e.at <= signedOutAt()) {
-        forget();
-        return null;
-      }
-      try {
-        return await rebuild(e, await platform());
+        s = await rebuild(e, await platform());
       } catch (err) {
-        // it no longer signs in (key disabled or replaced, identity gone): forgotten. A failed read keeps it for the next load.
+        // it no longer signs in (key disabled or replaced, identity gone, damaged): forgotten. A failed read keeps it for a reload.
         if (err instanceof SignInError) forget();
         return null;
       }
+      // signed out (here or in another tab) while it was being checked
+      if (e.epoch !== epoch() || !read()) {
+        s.end();
+        forget();
+        return null;
+      }
+      return s;
     },
   };
 }
 
-function entryOf(s: Session, at: number): Entry | null {
+function entryOf(s: Session, epoch: number): Entry | null {
   if (s.ended) return null;
-  const base = { v: 1 as const, at, source: s.source, identityId: s.identityId, keyId: s.keyId, ...(s.credentialId && { credentialId: toBase64(s.credentialId) }) };
+  const base = { v: 2 as const, epoch, source: s.source, identityId: s.identityId, keyId: s.keyId, ...(s.credentialId && { credentialId: toBase64(s.credentialId) }) };
   if (s.source === 'wallet') return { ...base, identityIndex: null, privateKey: toBase64(s.privateKey), ...(s.boundContractId && { boundContractId: s.boundContractId }) };
   if (s.wallet && s.identityIndex !== null) {
     if (s.wallet.wiped) return null;
@@ -163,7 +200,8 @@ function parseEntry(raw: string): Entry | null {
   } catch {
     return null;
   }
-  if (typeof x !== 'object' || x === null || x.v !== 1 || typeof x.at !== 'number' || !Number.isFinite(x.at)) return null;
+  if (typeof x !== 'object' || x === null || x.v !== 2 || !Number.isSafeInteger(x.epoch) || (x.epoch as number) < 0) return null;
+  if (x.leftAt !== undefined && (typeof x.leftAt !== 'number' || !Number.isFinite(x.leftAt))) return null;
   const { source, identityId, keyId, identityIndex, entropy, privateKey, credentialId, boundContractId } = x;
   if (!SOURCES.includes(source as SessionSource) || typeof identityId !== 'string' || !BASE58_ID.test(identityId) || !isIndex(keyId)) return null;
   if (credentialId !== undefined && !isB64(credentialId)) return null;
@@ -175,7 +213,12 @@ function parseEntry(raw: string): Entry | null {
 }
 
 const bytes = (b64: string, ...lengths: number[]): Uint8Array => {
-  const b = fromBase64(b64);
+  let b: Uint8Array;
+  try {
+    b = fromBase64(b64);
+  } catch {
+    throw new SignInError('The kept sign-in is damaged.');
+  }
   if (!lengths.includes(b.length)) {
     wipe(b);
     throw new SignInError('The kept sign-in is damaged.');
@@ -185,7 +228,7 @@ const bytes = (b64: string, ...lengths: number[]): Uint8Array => {
 
 /** Signs in with the entry: a wallet key checked against the identity on chain, else as tabShare.ts rebuilds a handed-over session. */
 async function rebuild(e: Entry, port: PlatformPort): Promise<Session> {
-  const credentialId = e.credentialId ? fromBase64(e.credentialId) : undefined;
+  const credentialId = e.credentialId ? bytes(e.credentialId, ...Array.from({ length: 240 }, (_, i) => i + 16)) : undefined;
   if (e.source === 'wallet') {
     const privateKey = bytes(e.privateKey!, 32);
     try {

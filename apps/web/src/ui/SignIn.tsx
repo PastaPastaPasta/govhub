@@ -140,7 +140,7 @@ export function SessionControl() {
               Balance <b data-testid="session-balance">{balance === null ? 'reading…' : formatCredits(balance)}</b>{' '}
               <span className="muted">(pays for posts and votes on Platform)</span>
             </p>
-            <p className="small muted">Signed in with {session.label}. This tab keeps the key until you close it, and shares it with your other open govhub tabs: reloading keeps you signed in, closing the browser (or the last govhub tab) signs you out.</p>
+            <p className="small muted">Signed in with {session.label}. This tab keeps the key in its session storage, and shares it with your other open govhub tabs: reloading keeps you signed in, closing the browser (or the last govhub tab) signs you out. On a shared computer, sign out.</p>
           </div>
         )}
         {session && item('Edit profile', () => dialog.current?.showModal())}

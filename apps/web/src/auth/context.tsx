@@ -87,6 +87,8 @@ export const OPEN_SIGNIN_EVENT = 'govhub:signin';
  * from a sub-path (GitHub Pages before the custom domain, where the account's other Pages sites share the origin).
  */
 const SHARE_TABS = import.meta.env.BASE_URL === '/';
+/** A reloaded tab gives the open tabs this long to hand it the session (with their keyring state) before it uses its kept copy. */
+const KEPT_WAIT_MS = 350;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { registry, mode } = useApp();
@@ -98,8 +100,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSheetState(v);
   }, []);
   useEffect(() => markStaleBusy('sheet', sheet !== null), [sheet]);
-  // a tab that kept its sign-in starts as "restoring" (not "Sign in") until it is signed in again
-  const [restoring, setRestoring] = useState(() => SHARE_TABS && mode === 'live' && createTabStore(`${registry.platformNetwork}:${registry.forum.contractId}`).has());
+  // a session handed over by another tab, or this tab's kept one (a reloaded tab starts with it: "Signing in…", not "Sign in")
+  const [shareRestoring, setShareRestoring] = useState(false);
+  const [keptRestoring, setKeptRestoring] = useState(() => SHARE_TABS && mode === 'live' && createTabStore(`${registry.platformNetwork}:${registry.forum.contractId}`).has());
+  const restoring = shareRestoring || keptRestoring;
   const [walletEnded, setWalletEnded] = useState(false);
   const [override] = useState(() => appConnectOverride());
   const appConnect = appConnectEnabled(registry, override);
@@ -132,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const session = (forum.session as Partial<AppAuthSession> | null)?.auth ?? null;
   const { signIn: forumSignIn, signOut: forumSignOut } = forum;
   const signOutHere = useCallback(() => {
+    sessionGen.current++;
     forumSignOut(); // closes the app session, which ends the auth session (wipes the key and the seed)
     setSheet(null);
   }, [forumSignOut]);
@@ -139,12 +144,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     current.current = session;
   }, [session]);
+  // Bumped, synchronously, by every sign-in, sign-out and session drop in this tab: a kept sign-in still being restored from before
+  // one of them is dropped (`current` above only follows the render).
+  const sessionGen = useRef(0);
+  const cancelKept = useRef<() => void>(() => {});
   // A wallet key disabled on Platform ends that session, in this tab only (wallet sessions are never shared with other tabs). A
   // session already replaced or signed out was ended synchronously then, so its late failure changes nothing; a sign-in the user
   // has started in the sheet meanwhile stays open.
   const keyDisabled = useCallback(
     (s: Session) => {
       if (s.ended) return;
+      sessionGen.current++;
       keptRef.current?.forget();
       forumSignOut();
       setSheet((v) => (v === 'topup' || v === 'passkeys' ? null : v));
@@ -154,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const signInHere = useCallback(
     (s: Session) => {
+      sessionGen.current++;
       setWalletEnded(false);
       forumSignIn(appSessionFromAuth(s, platform, () => keyDisabled(s)));
       keptRef.current?.save(s);
@@ -181,33 +192,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // profile asks the open tabs for theirs, so a new tab, or a profile switch to one another tab is signed in to, comes up signed in.
   // another tab signed out: the views that need the session close, a sign-in in progress here stays
   const drop = useCallback(() => {
-    keptRef.current?.forget();
+    sessionGen.current++;
     forumSignOut();
     setSheet((v) => (v === 'topup' || v === 'passkeys' ? null : v));
   }, [forumSignOut]);
-  // A reloaded tab (or one restored from the back/forward cache) signs in again with what it kept; meanwhile it shows "restoring".
-  // A session that arrives first (another tab's, a sign-in) wins and the kept one is dropped.
-  const restoreKept = useCallback(() => {
-    const k = keptRef.current;
-    if (!k || (current.current && !current.current.ended)) {
-      setRestoring(false);
-      return () => {};
-    }
-    let live = true;
-    setRestoring(true);
-    void k.restore(platform).then((s) => {
-      if (live) setRestoring(false);
-      if (!s) return;
-      if (!live || keptRef.current !== k || (current.current && !current.current.ended)) return s.end();
-      signInHere(s);
-    });
-    return () => {
-      live = false;
-    };
-  }, [platform, signInHere]);
+  // another tab signed out: the kept copy goes too, and so does a restore of it under way (also with no session here yet)
+  const heardSignOut = useCallback(() => {
+    sessionGen.current++;
+    cancelKept.current();
+    keptRef.current?.forget();
+  }, []);
+  // A reloaded tab (or one shown again from the back/forward cache) signs in again with what it kept, showing "Signing in…". It waits
+  // out the open tabs' answer first (tabShare.ts REPLY_WAIT_MS): a session handed over wins, with the keyring state its tab sends,
+  // and so does any sign-in or sign-out meanwhile; the kept one is then ended unused.
+  const restoreKept = useCallback(
+    (fromCache: boolean) => {
+      cancelKept.current();
+      const k = keptRef.current;
+      if (!k || (current.current && !current.current.ended)) return setKeptRestoring(false);
+      const g = sessionGen.current;
+      let live = true;
+      const cancel = () => {
+        live = false;
+        setKeptRestoring(false);
+      };
+      cancelKept.current = cancel;
+      setKeptRestoring(true);
+      void Promise.all([k.restore(platform, { fromCache }), new Promise((r) => setTimeout(r, KEPT_WAIT_MS))]).then(([s]) => {
+        const wanted = live && keptRef.current === k && sessionGen.current === g;
+        if (live) cancel();
+        if (!s) return;
+        if (!wanted) return s.end();
+        signInHere(s);
+      });
+    },
+    [platform, signInHere],
+  );
   const restoreRef = useRef(restoreKept);
   restoreRef.current = restoreKept;
-  useEffect(() => restoreRef.current(), [kept]);
+  useEffect(() => {
+    restoreRef.current(false);
+    return () => cancelKept.current();
+  }, [kept]);
 
   useEffect(() => {
     if (!SHARE_TABS) return;
@@ -218,7 +244,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       platform,
       adopt: signInHere,
       drop,
-      restoring: setRestoring,
+      heardSignOut,
+      restoring: setShareRestoring,
       keyringLocked: () => keyringHooks.current?.locked(),
       beforeAnswer: () => keyringHooks.current?.beforeShare(),
     });
@@ -228,23 +255,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       share.current = null;
       s.close();
     };
-  }, [profile, mode, platform, signInHere, drop]);
+  }, [profile, mode, platform, signInHere, drop, heardSignOut]);
 
-  // Leaving the page wipes this tab's copy in memory (the other tabs keep theirs: nothing is announced, and the kept copy stays), so a
-  // page restored from the back/forward cache never shows a session whose key bytes are already zero (they would derive keys anyone
-  // can compute). The restored page signs in again with its kept copy and asks the open tabs for the session.
+  // Leaving the page wipes this tab's session in memory (the other tabs keep theirs: nothing is announced), so a page shown again from
+  // the back/forward cache never shows a session whose key bytes are already zero (they would derive keys anyone can compute). The kept
+  // copy stays in sessionStorage, stamped with the time (only a reload soon after, or the cached page, restores it), so the secret is
+  // still in this tab's storage while the page sits in the cache. A page shown again signs in with it and asks the open tabs.
   useEffect(() => {
-    let cancelRestore = () => {};
     const onHide = () => {
-      cancelRestore();
+      cancelKept.current();
+      keptRef.current?.left();
       share.current?.suspend();
       signOutHere();
     };
     const onShow = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
       signOutHere();
-      cancelRestore = restoreRef.current();
       share.current?.resume();
+      restoreRef.current(true);
     };
     addEventListener('pagehide', onHide);
     addEventListener('pageshow', onShow);

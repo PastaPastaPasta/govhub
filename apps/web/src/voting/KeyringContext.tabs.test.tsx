@@ -654,6 +654,23 @@ describe('the keyring lock covers every tab of the session (D-015)', () => {
   });
 });
 
+const { createTabStore: realTabStore } = await vi.importActual<typeof import('../session/tabStore.ts')>('../session/tabStore.ts');
+/** A reload of tab `t`: its pagehide stamps the kept copy (as AuthProvider does), the page goes, and the same tab loads again. */
+async function reload(t: Tab, storage: Storage): Promise<Tab> {
+  realTabStore(`${t.auth.network}:${t.auth.forumContractId}`, { tab: storage, shared: h.shared }).left();
+  await t.close();
+  const again = await openTab(storage);
+  await restored(again);
+  return again;
+}
+/** Waits until a loaded tab is done signing in (its kept copy, or a hand-over: "Signing in…" ends), at most 5 s. */
+async function restored(t: Tab) {
+  for (let i = 0; i < 100 && (t.auth.restoring || i < 8); i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    await settle();
+  }
+}
+
 describe('a reload keeps the sign-in (session/tabStore.ts), not the keyring', () => {
   it('reloading the only tab: still signed in as the same identity, and the keyring is locked', async () => {
     const st = memoryStorage();
@@ -661,33 +678,34 @@ describe('a reload keeps the sign-in (session/tabStore.ts), not the keyring', ()
     await act(async () => a.auth.signIn(seedSession()));
     await settle();
     expect(a.kr.status).toBe('open');
-    await a.close();
-    const again = await openTab(st);
+    const again = await reload(a, st);
     expect(again.auth.session?.identityId).toBe(SEED_ID);
     expect(again.auth.session?.source).toBe('seed');
     expect(again.kr.status).toBe('locked');
   });
 
-  it('reloading while another open tab says unlocked: the keyring opens again', async () => {
+  it('reloading while another open tab says unlocked: the hand-over wins, and the keyring opens again', async () => {
     const st = memoryStorage();
     const a = await openTab(st);
     await act(async () => a.auth.signIn(seedSession()));
     await settle();
     const b = await openTab();
     expect(b.kr.status).toBe('open');
-    await a.close();
-    const again = await openTab(st);
+    const again = await reload(a, st);
     expect(again.auth.session?.identityId).toBe(SEED_ID);
     expect(again.kr.status).toBe('open');
   });
 
-  it('a new tab has nothing kept: with no other tab open it is signed out', async () => {
-    const a = await openTab();
+  it('a tab closed and opened again later (no recent pagehide) is signed out, and drops the copy', async () => {
+    const st = memoryStorage();
+    const a = await openTab(st);
     await act(async () => a.auth.signIn(seedSession()));
     await settle();
-    await a.close();
-    const fresh = await openTab();
-    expect(fresh.auth.session).toBeNull();
+    await a.close(); // no pagehide stamp: a crash, or a tab reopened from history long after
+    const back = await openTab(st);
+    await restored(back);
+    expect(back.auth.session).toBeNull();
+    expect(st.length).toBe(0);
   });
 
   it('an explicit sign-out in another tab voids the copy of a tab that was away (back/forward cache) when it comes back', async () => {
@@ -696,10 +714,12 @@ describe('a reload keeps the sign-in (session/tabStore.ts), not the keyring', ()
     await act(async () => a.auth.signIn(seedSession()));
     await settle();
     const b = await openTab();
+    realTabStore(`${a.auth.network}:${a.auth.forumContractId}`, { tab: st, shared: h.shared }).left();
     await a.close(); // away: it hears nothing
     await act(async () => b.auth.signOut());
     await settle();
     const back = await openTab(st);
+    await restored(back);
     expect(back.auth.session).toBeNull();
     expect(st.length).toBe(0);
   });
@@ -716,5 +736,20 @@ describe('a reload keeps the sign-in (session/tabStore.ts), not the keyring', ()
     await settle();
     expect(sa.length).toBe(0);
     expect(sb.length).toBe(0);
+  });
+
+  it('a sign-out heard while the reloaded tab is still restoring: it stays signed out', async () => {
+    const st = memoryStorage();
+    const a = await openTab(st);
+    await act(async () => a.auth.signIn(seedSession()));
+    await settle();
+    const b = await openTab();
+    realTabStore(`${a.auth.network}:${a.auth.forumContractId}`, { tab: st, shared: h.shared }).left();
+    await a.close();
+    await act(async () => b.auth.signOut()); // b signs out first: a has no session yet when it reloads
+    const again = await openTab(st);
+    await restored(again);
+    expect(again.auth.session).toBeNull();
+    expect(again.auth.restoring).toBe(false);
   });
 });

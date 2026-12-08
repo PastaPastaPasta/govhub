@@ -3,7 +3,7 @@ import {
   hash160, KeyPurpose, makeSession, publicKeyOf, randomBytes, SecurityLevel, SeedWallet, toBase58, type IdentityKeyInfo, type PlatformPort, type Session,
 } from '@govhub/auth';
 import { describe, expect, it, vi } from 'vitest';
-import { createTabStore } from './tabStore.ts';
+import { createTabStore, LEFT_TTL_MS } from './tabStore.ts';
 
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const PROFILE = 'testnet:FORUM';
@@ -72,7 +72,8 @@ const walletSession = (): Session =>
 
 /** A tab (its own sessionStorage) of a browser (one localStorage). */
 function tabOf(shared: Storage, tab: Storage = memory(), now = () => Date.now()) {
-  return { tab, store: createTabStore(PROFILE, { tab, shared, now }) };
+  const store = createTabStore(PROFILE, { tab, shared, now });
+  return { tab, store, reload: (p = platform()) => (store.left(), store.restore(p)) };
 }
 
 describe('tabStore: a reload stays signed in', () => {
@@ -80,6 +81,8 @@ describe('tabStore: a reload stays signed in', () => {
     const { store } = tabOf(memory());
     const s = seedSession();
     store.save(s);
+    expect(store.has()).toBe(false); // an open page has nothing to restore
+    store.left(); // pagehide
     s.end(); // the reload: the page's memory is gone
     expect(store.has()).toBe(true);
     const r = (await store.restore(platform()))!;
@@ -92,45 +95,68 @@ describe('tabStore: a reload stays signed in', () => {
     const shared = memory();
     const k = tabOf(shared);
     k.store.save(keySession());
-    expect(await k.store.restore(platform())).toMatchObject({ identityId: KEY_ID, keyId: 1, source: 'key', wallet: null });
+    expect(await k.reload()).toMatchObject({ identityId: KEY_ID, keyId: 1, source: 'key', wallet: null });
     const p = tabOf(shared);
     const cred = randomBytes(32);
     p.store.save(seedSession('passkey', cred));
-    const r = (await p.store.restore(platform()))!;
+    const r = (await p.reload())!;
     expect(r.source).toBe('passkey');
     expect([...r.credentialId!]).toEqual([...cred]);
   });
 
   it('a Dash Wallet (App Connect) sign-in comes back bound to its contract, after checking the key is still the wallet’s', async () => {
-    const { store } = tabOf(memory());
-    store.save(walletSession());
-    expect(await store.restore(platform())).toMatchObject({ identityId: WALLET_ID, keyId: 7, source: 'wallet', boundContractId: CONTRACT, wallet: null });
+    const t = tabOf(memory());
+    t.store.save(walletSession());
+    expect(await t.reload()).toMatchObject({ identityId: WALLET_ID, keyId: 7, source: 'wallet', boundContractId: CONTRACT, wallet: null });
   });
 
   it('a wallet key since disabled, unbound or replaced does not sign in, and is forgotten', async () => {
     for (const walletKey of [{ disabled: true }, { bound: false }, { data: publicKeyOf(randomBytes(32)) }]) {
-      const { store } = tabOf(memory());
-      store.save(walletSession());
-      expect(await store.restore(platform(chain({ walletKey })))).toBeNull();
-      expect(store.has()).toBe(false);
+      const t = tabOf(memory());
+      t.store.save(walletSession());
+      expect(await t.reload(platform(chain({ walletKey })))).toBeNull();
+      expect(t.tab.data.size).toBe(0);
     }
   });
 
   it('a failed read keeps the copy for the next load (an outage is not a sign-out)', async () => {
-    const { store } = tabOf(memory());
-    store.save(keySession());
-    expect(await store.restore(platform(chain(), { failing: true }))).toBeNull();
-    expect(store.has()).toBe(true);
-    expect(await store.restore(platform())).toMatchObject({ identityId: KEY_ID });
+    const t = tabOf(memory());
+    t.store.save(keySession());
+    expect(await t.reload(platform(chain(), { failing: true }))).toBeNull();
+    expect(t.store.has()).toBe(true);
+    expect(await t.reload()).toMatchObject({ identityId: KEY_ID });
   });
 
   it('a key no longer on the identity does not sign in, and is forgotten', async () => {
-    const { store } = tabOf(memory());
-    store.save(keySession());
+    const t = tabOf(memory());
+    t.store.save(keySession());
     const ids = chain();
     ids.delete(KEY_ID);
-    expect(await store.restore(platform(ids))).toBeNull();
-    expect(store.has()).toBe(false);
+    expect(await t.reload(platform(ids))).toBeNull();
+    expect(t.tab.data.size).toBe(0);
+  });
+
+  it('a page loaded long after it was left (a closed tab reopened, the browser restoring its tabs) does not restore it, and drops it', async () => {
+    let t = 0;
+    const tab = tabOf(memory(), memory(), () => t);
+    tab.store.save(keySession());
+    tab.store.left();
+    t += LEFT_TTL_MS + 1;
+    expect(tab.store.has()).toBe(false);
+    expect(await tab.store.restore(platform())).toBeNull();
+    expect(tab.tab.data.size).toBe(0);
+  });
+
+  it('a page never left (a crash; a duplicated tab copying a live one) does not restore it; the back/forward cache does, whatever its age', async () => {
+    let t = 0;
+    const tab = tabOf(memory(), memory(), () => t);
+    tab.store.save(keySession());
+    expect(await tab.store.restore(platform())).toBeNull();
+    tab.store.save(keySession());
+    tab.store.left();
+    t += 10 * LEFT_TTL_MS;
+    expect(tab.store.has({ fromCache: true })).toBe(true);
+    expect(await tab.store.restore(platform(), { fromCache: true })).toMatchObject({ identityId: KEY_ID });
   });
 });
 
@@ -141,19 +167,59 @@ describe('tabStore: signing out', () => {
     const b = tabOf(shared); // another tab, asleep in the back/forward cache: it never hears the sign-out
     a.store.save(keySession());
     b.store.save(keySession());
+    b.store.left();
     a.store.signedOut();
-    expect(a.store.has()).toBe(false);
-    expect(await b.store.restore(platform())).toBeNull();
-    expect(b.store.has()).toBe(false);
+    expect(a.tab.data.size).toBe(0);
+    expect(b.store.has({ fromCache: true })).toBe(false);
+    expect(await b.store.restore(platform(), { fromCache: true })).toBeNull();
+    expect(b.tab.data.size).toBe(0);
   });
 
-  it('a sign-in after a sign-out is kept, even within the same millisecond', async () => {
+  it('a sign-out (in any tab) while a restore is being checked on chain: the restored session is ended, not returned', async () => {
     const shared = memory();
-    const now = () => 1_000;
-    const a = tabOf(shared, memory(), now);
+    const b = tabOf(shared);
+    b.store.save(keySession());
+    b.store.left();
+    let resume!: () => void;
+    const slow = async () => {
+      await new Promise<void>((r) => (resume = r));
+      return platform()();
+    };
+    const pending = b.store.restore(slow);
+    await Promise.resolve();
+    tabOf(shared).store.signedOut(); // another tab
+    resume();
+    expect(await pending).toBeNull();
+    expect(b.tab.data.size).toBe(0);
+  });
+
+  it('the copy forgotten in this tab while it is checked (another tab signed out, heard here): not returned', async () => {
+    const b = tabOf(memory());
+    b.store.save(keySession());
+    b.store.left();
+    let resume!: () => void;
+    const pending = b.store.restore(async () => {
+      await new Promise<void>((r) => (resume = r));
+      return platform()();
+    });
+    await Promise.resolve();
+    b.store.forget();
+    resume();
+    expect(await pending).toBeNull();
+  });
+
+  it('a sign-in after a sign-out is kept (no clock involved: the clock going back changes nothing)', async () => {
+    const shared = memory();
+    let t = 1_000_000;
+    const a = tabOf(shared, memory(), () => t);
+    const b = tabOf(shared, memory(), () => t);
+    b.store.save(keySession()); // saved with the clock ahead
+    t -= 600_000; // corrected backwards
     a.store.signedOut();
     a.store.save(keySession());
-    expect(await a.store.restore(platform())).toMatchObject({ identityId: KEY_ID });
+    expect(await a.reload()).toMatchObject({ identityId: KEY_ID });
+    b.store.left();
+    expect(await b.store.restore(platform())).toBeNull();
   });
 
   it('another profile’s copy is its own', async () => {
@@ -163,6 +229,7 @@ describe('tabStore: signing out', () => {
     const testnet = createTabStore(PROFILE, { tab, shared });
     testnet.save(keySession());
     mainnet.signedOut();
+    testnet.left();
     expect(await testnet.restore(platform())).toMatchObject({ identityId: KEY_ID });
   });
 });
@@ -176,16 +243,23 @@ describe('tabStore: what is kept', () => {
     expect(tab.data.size).toBe(0);
     store.save(seedSession());
     const e = JSON.parse([...tab.data.values()][0]!) as Record<string, unknown>;
-    expect(Object.keys(e).sort()).toEqual(['at', 'entropy', 'identityId', 'identityIndex', 'keyId', 'source', 'v']);
+    expect(Object.keys(e).sort()).toEqual(['entropy', 'epoch', 'identityId', 'identityIndex', 'keyId', 'source', 'v']);
   });
 
   it('a damaged or tampered entry is ignored and forgotten', async () => {
-    for (const bad of ['{', '{"v":1}', JSON.stringify({ v: 1, at: Date.now(), source: 'key', identityId: KEY_ID, keyId: 1, identityIndex: null, privateKey: 'AAAA' }), JSON.stringify({ v: 1, at: Date.now(), source: 'wallet', identityId: WALLET_ID, keyId: 7, identityIndex: 0, entropy: 'AAAA' })]) {
+    const ok = { v: 2, epoch: 0, leftAt: Date.now(), identityIndex: null };
+    for (const bad of [
+      '{',
+      '{"v":2}',
+      JSON.stringify({ ...ok, source: 'key', identityId: KEY_ID, keyId: 1, privateKey: 'AAAA' }), // too short
+      JSON.stringify({ ...ok, source: 'key', identityId: KEY_ID, keyId: 1, privateKey: 'AAAAA' }), // not base64
+      JSON.stringify({ ...ok, source: 'wallet', identityId: WALLET_ID, keyId: 7, identityIndex: 0, entropy: 'AAAA' }), // a wallet seed
+    ]) {
       const tab = memory();
-      tab.setItem(`govhub.session.v1:${PROFILE}`, bad);
+      tab.setItem(`govhub.session.v2:${PROFILE}`, bad);
       const store = createTabStore(PROFILE, { tab, shared: memory() });
       expect(await store.restore(platform())).toBeNull();
-      expect(store.has()).toBe(false);
+      expect(tab.data.size).toBe(0);
     }
   });
 
@@ -199,7 +273,7 @@ describe('tabStore: what is kept', () => {
   });
 
   it('the bytes it decodes are wiped when a restore fails', async () => {
-    const { store } = tabOf(memory());
+    const { store, reload } = tabOf(memory());
     store.save(keySession());
     const ids = chain();
     ids.delete(KEY_ID);
@@ -210,7 +284,7 @@ describe('tabStore: what is kept', () => {
       return real.apply(this, a);
     });
     try {
-      expect(await store.restore(platform(ids))).toBeNull();
+      expect(await reload(platform(ids))).toBeNull();
     } finally {
       spy.mockRestore();
     }
