@@ -26,7 +26,7 @@ import type { Proposal, Sourced } from '../data/types.ts';
 import type { DataSource } from '../data/repo.ts';
 import { findOnOtherProfile } from '../data/elsewhere.ts';
 import { PROFILES, saveErrorText } from '../config/registry.ts';
-import { formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
+import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash } from '../lib/format.ts';
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
 import { deriveRow } from '../lib/view.ts';
 import { isLowerBound } from '../verify/chain.ts';
@@ -209,8 +209,9 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
 
   const t = row.tally?.value;
   const active = p.endEpoch > now;
-  // Only link a URL that is the hash-committed one (the synchronous check passed).
-  const host = row.content.ok ? urlHost(p.url) : null;
+  // Only link a URL that is the hash-committed one (the synchronous check passed), and only an outside page: a link back to
+  // Governance (often the default for a proposal made here) would just reload this page.
+  const host = row.content.ok ? externalPageHost(p.url) : null;
   const sched = row.schedule;
   const chain = trust.chain.report;
   // The proven threshold replaces the bridge's once the chain is verified.
@@ -340,7 +341,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                     </a>
                   </>
                 ) : (
-                  'No description has been posted here yet.'
+                  'The owner set no description.'
                 )}
               </p>
             )}

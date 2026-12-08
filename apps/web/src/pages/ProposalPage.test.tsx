@@ -46,6 +46,8 @@ vi.mock('../ui/trust/useProposalTrust.ts', () => ({
     funded: hold.funded,
   }),
 }));
+// the URLs below are set without re-encoding the data, so the content check is taken as passed
+vi.mock('../verify/checks.ts', async (orig) => ({ ...(await orig<typeof import('../verify/checks.ts')>()), contentFailure: () => null }));
 vi.mock('../ui/hooks.ts', async (orig) => ({
   ...(await orig<typeof import('../ui/hooks.ts')>()),
   useAsync: () => ({ data: new Map([[(hold.tally as Sourced<Tally>).value.govHash, hold.tally]]), loading: false }),
@@ -160,5 +162,32 @@ describe('ProposalView for a proposal that starts paying at a later superblock',
     const { el } = await view(later, { estTime: NEXT, report: null, inNextBudget: true });
     expect(el.querySelector('[data-testid="startslater-status"]')).toBeNull();
     expect(el.textContent).toContain('In the next budget');
+  });
+});
+
+describe('About this proposal without a description posted here', () => {
+  const about = async (url: string) => {
+    const { el } = await view(proposal({ url, startEpoch: NOW - 40 * DAY, endEpoch: NOW + 50 * DAY }), { estTime: NOW + 5 * DAY, report: null });
+    return el.querySelector('#about-title')!.parentElement!;
+  };
+
+  it('a link back to this page on gov.dashhq.org: says the owner set no description, with no link', async () => {
+    const a = await about('https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine');
+    expect(a.textContent).toContain('The owner set no description.');
+    expect(a.textContent).not.toContain('their own page');
+    expect(a.querySelector('a.ext')).toBeNull();
+  });
+
+  it('no link at all: says the owner set no description', async () => {
+    const a = await about('');
+    expect(a.textContent).toContain('The owner set no description.');
+    expect(a.querySelector('a.ext')).toBeNull();
+  });
+
+  it('a real outside page: points to it', async () => {
+    const a = await about('https://www.dashcentral.org/p/some-proposal');
+    expect(a.textContent).toContain('The owner describes it on their own page: www.dashcentral.org');
+    expect(a.textContent).not.toContain('set no description');
+    expect(a.querySelector('a.ext')!.getAttribute('href')).toBe('https://www.dashcentral.org/p/some-proposal');
   });
 });

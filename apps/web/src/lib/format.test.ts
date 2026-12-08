@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errText, formatDash, formatDashAmount, formatDate, formatDuration, formatRelative, formatSigned, shortAddress, shortHash, urlHost } from './format.ts';
+import { errText, externalPageHost, formatDash, formatDashAmount, formatDate, formatDuration, formatRelative, formatSigned, shortAddress, shortHash, urlHost } from './format.ts';
 
 describe('formatDash', () => {
   it('formats duffs at a sensible precision', () => {
@@ -64,5 +64,26 @@ describe('D-055: errText', () => {
     expect(errText('plain')).toBe('plain');
     expect(errText({ message: 42 })).toBe('[object Object]');
     expect(errText(null)).toBe('null');
+  });
+});
+
+describe('externalPageHost: the proposal\'s own outside page, never a link back here', () => {
+  it('a link to Governance itself is no outside page (the reported proposal, the preview, the first GitHub Pages address, this site)', () => {
+    expect(externalPageHost('https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine', 'gov.dashhq.org')).toBeNull();
+    expect(externalPageHost('https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine', 'localhost:5173')).toBeNull();
+    expect(externalPageHost('https://GOV.dashhq.org/p/x/y', undefined)).toBeNull();
+    expect(externalPageHost('https://new-gov.dashhq.org/p/x/y', undefined)).toBeNull();
+    expect(externalPageHost('https://pastapastapasta.github.io/govhub/p/x/y', undefined)).toBeNull();
+    expect(externalPageHost('https://my-fork.example/p/x/y', 'my-fork.example')).toBeNull();
+  });
+  it('no link, or one that isn\'t a web page, is no outside page', () => {
+    expect(externalPageHost('', 'gov.dashhq.org')).toBeNull();
+    expect(externalPageHost('not a url', 'gov.dashhq.org')).toBeNull();
+    expect(externalPageHost('javascript:alert(1)', 'gov.dashhq.org')).toBeNull();
+  });
+  it('a real outside page keeps its host', () => {
+    expect(externalPageHost('https://www.dashcentral.org/p/OrchardPay', 'gov.dashhq.org')).toBe('www.dashcentral.org');
+    expect(externalPageHost('https://pastapastapasta.github.io/other-project/', 'gov.dashhq.org')).toBe('pastapastapasta.github.io');
+    expect(externalPageHost('https://forum.dash.org/t/x', 'gov.dashhq.org')).toBe('forum.dash.org');
   });
 });

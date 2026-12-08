@@ -105,3 +105,19 @@ export function urlHost(url: string): string | null {
     return null;
   }
 }
+
+/** Governance's own sites: a proposal link to one of them is not an outside page about the proposal (it leads back here). */
+const OWN_HOSTS = new Set(['gov.dashhq.org', 'www.gov.dashhq.org', 'new-gov.dashhq.org']);
+
+/**
+ * The host of the proposal's own outside page, or null when there is none to point to: no link, not http(s), or a link back to
+ * Governance itself (one of its sites, its first GitHub Pages address, or the site this page is served from).
+ */
+export function externalPageHost(url: string, here: string | undefined = globalThis.location?.host): string | null {
+  const host = urlHost(url);
+  if (!host) return null;
+  const h = host.toLowerCase();
+  if (OWN_HOSTS.has(h) || (here && h === here.toLowerCase())) return null;
+  if (h === 'pastapastapasta.github.io' && /^\/govhub(\/|$)/i.test(new URL(url).pathname)) return null;
+  return host;
+}
