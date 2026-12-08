@@ -268,9 +268,11 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   const titleReady = ownerPage !== undefined || !row.content.ok;
   const ownerTitle = page?.page.title ?? null;
   const hasPost = !!(post.state?.post && post.state.body !== null);
-  // known to have no description here: unclaimed (the collateral check done, as it can reveal an owner), or the owner's post read
-  // cleanly and absent; until then nothing claims there is none
-  const noneKnown = unclaimed || !!(post.current && post.state && !post.state.post && !post.state.error);
+  // known to have no description here: no owner once the collateral check has passed (it can reveal one; a failed check can't rule
+  // one out), or the owner's post read cleanly and absent; until then nothing claims there is none
+  const noOwner = !!trust.collateral.verdict && !own.loading && !own.error && !ownerId;
+  const noneKnown = noOwner || !!(post.current && post.state && !post.state.post && !post.state.error);
+  const notWeb = !!p.url && !urlHost(p.url);
   const words = useReadableTitle(p.name);
   const sched = row.schedule;
   const chain = trust.chain.report;
@@ -530,10 +532,19 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                   />
                 </ErrorBoundary>
               )}
-              {!hasPost && !page && noneKnown && (
+              {!hasPost && !page && (
                 <p className="small muted" data-testid="about-owner-none">
-                  {host ? 'The owner hasn’t posted a description here.' : 'The owner set no description.'}
-                  {unclaimed && ' The owner can post one here by claiming the proposal.'}
+                  {!row.content.ok && p.url
+                    ? 'The proposal’s link isn’t shown: its data didn’t pass the hash check.'
+                    : notWeb
+                      ? 'The proposal’s link isn’t a web address.'
+                      : !noneKnown
+                        ? // still reading who owns it or their description, or a read failed (said above): the line keeps its place
+                          '\u00a0'
+                        : host
+                          ? 'The owner hasn’t posted a description here.'
+                          : 'The owner set no description.'}
+                  {noneKnown && unclaimed && ' The owner can post one here by claiming the proposal.'}
                 </p>
               )}
               {short && (

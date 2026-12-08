@@ -128,6 +128,8 @@ async function getPage(url, signal) {
 
 async function read(p, target, signal) {
   const { html, url } = await getPage(target, signal);
+  // a short link or redirect that ends back at Governance is no owner's page
+  if (!externalPageHost(url, null)) return null;
   return parseOwnerPage(html, { url, name: p.name, govHash: p.govHash, source: p.url });
 }
 
