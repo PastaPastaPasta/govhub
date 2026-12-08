@@ -23,7 +23,7 @@ const button = (page: Page) => page.getByTestId('session-button');
 async function openTab(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`pageerror: ${e.message.replace(/[1-9A-HJ-NP-Za-km-z]{50,}/g, '[b58]').slice(0, 300)}`));
-  await page.goto('/masternodes?fixtures=0');
+  await page.goto('/masternodes?fixtures=0&network=testnet');
   return page;
 }
 async function signedIn(page: Page) {

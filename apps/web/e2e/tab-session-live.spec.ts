@@ -26,7 +26,7 @@ async function testnetContext(browser: Browser): Promise<BrowserContext> {
 }
 async function testnetPage(context: BrowserContext): Promise<Page> {
   const page = await context.newPage();
-  await page.goto('/?fixtures=0');
+  await page.goto('/?fixtures=0&network=testnet');
   return page;
 }
 const button = (page: Page) => page.getByTestId('session-button');

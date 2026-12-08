@@ -289,7 +289,7 @@ function Choose({ openMore }: { openMore: boolean }) {
       <dashhq-signin-help compact="always"
         asks={`${appConnect ? 'wallet ' : ''}passkey phrase key voting-key`}
         why="It signs your polls, answers, comments and reactions and unlocks your saved voting keys."
-        kept-note="In memory only, shared with your other open Governance tabs: closing the last one signs you out. Voting keys you add are kept encrypted on Dash Platform, unless you choose memory only."
+        kept-note="This tab keeps it in its session storage, shared with your other open Governance tabs: reloading keeps you signed in, closing the last one signs you out. Voting keys you add are kept encrypted on Dash Platform, unless you choose memory only."
       >
         <button type="button" slot="start" onClick={showCreate}>
           Set one up here
@@ -774,7 +774,7 @@ function KeySignIn() {
         Private key (WIF or 64 hex characters)
         <input type="password" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="key-input" disabled={busy} />
       </label>
-      <p className="muted small">Use your identity's HIGH (or CRITICAL) authentication key, never the MASTER key. It stays in memory (shared with your other open Governance tabs) and is gone when you sign out or close the browser.</p>
+      <p className="muted small">Use your identity's HIGH (or CRITICAL) authentication key, never the MASTER key. This tab keeps it in its session storage (shared with your other open Governance tabs), so a reload keeps you signed in; it is gone when you sign out or close the browser.</p>
       <label className="check dh-check">
         <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep it with a passkey so I can sign in again without pasting
       </label>
