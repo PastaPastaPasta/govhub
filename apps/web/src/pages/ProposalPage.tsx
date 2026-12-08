@@ -26,7 +26,7 @@ import type { Proposal, Sourced } from '../data/types.ts';
 import type { DataSource } from '../data/repo.ts';
 import { findOnOtherProfile } from '../data/elsewhere.ts';
 import { PROFILES, saveErrorText } from '../config/registry.ts';
-import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash } from '../lib/format.ts';
+import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
 import { deriveRow } from '../lib/view.ts';
 import { isLowerBound } from '../verify/chain.ts';
@@ -342,10 +342,13 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                   </>
                 ) : !row.content.ok && p.url ? (
                   'The proposal’s link isn’t shown: its data didn’t pass the hash check.'
-                ) : (!ownerId && !own.loading && !own.error) || (post.current && post.state && !post.state.post && !post.state.error) ? (
+                ) : p.url && !urlHost(p.url) ? (
+                  'The proposal’s link isn’t a web address.'
+                ) : unclaimed || (post.current && post.state && !post.state.post && !post.state.error) ? (
                   'The owner set no description.'
                 ) : (
-                  // still reading who owns it or their description, or a read failed (said above): the line keeps its place
+                  // still reading who owns it (the collateral check can reveal an owner) or their description, or a read failed (said above): the
+                  // line keeps its place
                   '\u00a0'
                 )}
               </p>

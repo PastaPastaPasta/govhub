@@ -19,6 +19,7 @@ const hold = vi.hoisted(() => ({
   cycle: null as unknown,
   keyring: 'open',
   contentOk: false,
+  collateral: { verdict: null } as unknown,
   own: { verdict: null, loading: false, error: null } as unknown,
   post: { state: null, current: false } as unknown,
 }));
@@ -50,7 +51,7 @@ vi.mock('../ui/Ownership.tsx', () => ({
 vi.mock('../ui/trust/useProposalTrust.ts', () => ({
   useProposalTrust: () => ({
     aggregate: { level: 'verified', reason: null },
-    collateral: { verdict: null },
+    collateral: hold.collateral,
     chain: { report: hold.report, error: null, unavailable: false },
     funded: hold.funded,
   }),
@@ -179,8 +180,10 @@ describe('ProposalView for a proposal that starts paying at a later superblock',
 
 describe('About this proposal without a description posted here', () => {
   const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
-  const about = async (url: string, o: { contentOk?: boolean; own?: unknown; post?: unknown } = {}) => {
+  const CHECKED = { verdict: { inputKeys: [] } };
+  const about = async (url: string, o: { contentOk?: boolean; collateral?: unknown; own?: unknown; post?: unknown } = {}) => {
     hold.contentOk = o.contentOk ?? true;
+    hold.collateral = o.collateral ?? CHECKED;
     hold.own = o.own ?? { verdict: null, loading: false, error: null };
     hold.post = o.post ?? { state: null, current: false };
     try {
@@ -188,6 +191,9 @@ describe('About this proposal without a description posted here', () => {
       return { text: el.querySelector('[data-testid="about-none"]')?.textContent ?? null, el };
     } finally {
       hold.contentOk = false;
+      hold.collateral = { verdict: null };
+      hold.own = { verdict: null, loading: false, error: null };
+      hold.post = { state: null, current: false };
     }
   };
   const SELF = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
@@ -222,9 +228,16 @@ describe('About this proposal without a description posted here', () => {
   it('claims nothing while the owner or their description is still being read, or when the read failed', async () => {
     const blank = '\u00a0';
     expect((await about(SELF, { own: { verdict: null, loading: true, error: null } })).text).toBe(blank);
+    // no owner found yet, but the collateral check (which can reveal one) hasn't finished
+    expect((await about(SELF, { collateral: { verdict: null } })).text).toBe(blank);
+    expect((await about(SELF, { own: { verdict: null, loading: false, error: 'offline' } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: null, current: false } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } })).text).toBe(blank);
     expect((await about(SELF, { own: OWNED, post: { state: { post: {}, body: null, error: 'could not be decoded' }, current: true } })).text).toBe(blank);
+  });
+
+  it('a link that is no web address says so', async () => {
+    expect((await about('www.example.org/my-proposal')).text).toBe('The proposal’s link isn’t a web address.');
   });
 
   it('a link that failed the hash check is not shown, and not mistaken for no description', async () => {
