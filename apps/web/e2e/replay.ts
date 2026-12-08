@@ -58,20 +58,56 @@ const clockShim = (start: number) => `(() => {
 const SHIM_PATH = '/__replay-clock.js';
 
 /** Installs the clock shim in the context's pages and in the preview server's worker scripts. */
-async function installClock(ctx: BrowserContext, base: string, start: number) {
+async function installClock(ctx: BrowserContext, base: string, start: number, gate: () => Promise<void> | undefined = () => undefined) {
   const shim = clockShim(start);
   await ctx.addInitScript({ content: shim });
   // the workers are module scripts from the preview server: their first import is the shim, so it runs before any of their modules
-  await ctx.route(`${base}${SHIM_PATH}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: shim }));
-  await ctx.route((u) => u.href.startsWith(base) && /\/assets\/[^/]*worker[^/]*\.js$/.test(u.pathname), async (route) => {
-    try {
-      const res = await route.fetch();
-      await route.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
-    } catch (e) {
-      // a test that closes its context while a worker script is still loading ("Response has been disposed") is done with it
-      if (!/disposed|closed|Target page, context or browser has been closed/i.test(String((e as Error)?.message ?? e))) throw e;
-    }
+  await route(ctx, `${base}${SHIM_PATH}`, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: shim }));
+  await route(ctx, (u) => u.href.startsWith(base) && /\/assets\/[^/]*worker[^/]*\.js$/.test(u.pathname), async (r) => {
+    const res = await r.fetch();
+    await gate();
+    await r.fulfill({ response: res, body: `import '${SHIM_PATH}';\n${await res.text()}` });
   });
+}
+
+/** The route handlers of each context that are still running (see `closeContext`). */
+const running = new WeakMap<BrowserContext, Set<Promise<unknown>>>();
+/** A context's held worker scripts (`holdWorkerScripts`): let go when its pages can't leave, so the drain can't wait on them. */
+const holds = new WeakMap<BrowserContext, () => void>();
+
+/** `ctx.route`, with the handler's runs tracked until they finish. Its errors still reach Playwright (and fail the test). */
+function route(ctx: BrowserContext, url: Parameters<BrowserContext['route']>[0], handler: (route: Route) => Promise<unknown> | unknown) {
+  let set = running.get(ctx);
+  if (!set) running.set(ctx, (set = new Set()));
+  const own = set;
+  return ctx.route(url, (r) => {
+    const run = (async () => handler(r))();
+    own.add(run);
+    void run.then(
+      () => own.delete(run),
+      () => own.delete(run),
+    );
+    return run;
+  });
+}
+
+/**
+ * Closes a context whose requests go through these routes. A test is often done while the app is still loading in the background (a
+ * worker script on its way), and closing the context under a handler that is between `route.fetch()` and `res.text()` disposes the
+ * response and fails the test (#95). So: every page leaves the app first (about:blank ends its workers and requests; answering a
+ * request that is gone is a no-op), then every handler still running finishes, and only then does the context close.
+ * (`unrouteAll({ behavior: 'wait' })` is not enough: while it waits, another handler finishing lifts the interception and the request
+ * still being answered is continued under it, "Route is already handled!".)
+ */
+export async function closeContext(ctx: BrowserContext) {
+  // a page that can't leave (crashed, or a navigation of a test that timed out) still has its handlers drained and its context closed
+  let left: unknown;
+  for (const page of ctx.pages()) await page.goto('about:blank').catch((e: unknown) => (left ??= e));
+  if (left) holds.get(ctx)?.();
+  const set = running.get(ctx);
+  while (set?.size) await Promise.allSettled([...set]);
+  await ctx.close();
+  if (left) throw left;
 }
 
 /** Response headers a fulfilled route may set (no HTTP/2 pseudo-headers or transfer framing), with CORS open for the worker. */
@@ -96,6 +132,11 @@ export interface Replay {
   served: string[];
   /** Tampers run in order on each answer; the first that returns something decides it. */
   tamper(t: Tamper): void;
+  /**
+   * Replay only: from now on, worker scripts are held once fetched, until `release()`. `held` resolves when the first is waiting, so
+   * a test can act while one is being answered (as a test that is done while the app still loads does).
+   */
+  holdWorkerScripts?(): { held: Promise<void>; release(): void };
 }
 
 /** Every request that leaves the preview server. */
@@ -118,11 +159,23 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
   }
   const next = new Map<string, number>();
   const { r, tampers } = newReplay();
-  await installClock(ctx, base, rec.recordedAt);
-  await ctx.route(external(base), async (route: Route) => {
-    const req = route.request();
+  let hold: { reached(): void; open: Promise<void> } | null = null;
+  r.holdWorkerScripts = () => {
+    let reached!: () => void, release!: () => void;
+    const held = new Promise<void>((y) => (reached = y));
+    hold = { reached, open: new Promise<void>((y) => (release = y)) };
+    holds.set(ctx, release);
+    return { held, release };
+  };
+  await installClock(ctx, base, rec.recordedAt, () => {
+    if (!hold) return;
+    hold.reached();
+    return hold.open;
+  });
+  await route(ctx, external(base), async (rt: Route) => {
+    const req = rt.request();
     const post = postOf(req);
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' } });
+    if (req.method() === 'OPTIONS') return rt.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST' } });
     const k = keyOf(req.method(), req.url(), post);
     const list = index.get(k);
     const i = next.get(k) ?? 0;
@@ -137,9 +190,9 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
       } catch (err) {
         // a broken tamper must fail the test, not leave the request hanging
         r.misses.push(`tamper threw on ${req.url().slice(0, 100)}: ${(err as Error).message}`);
-        return route.abort('failed');
+        return rt.abort('failed');
       }
-      if (v === 'abort') return route.abort('connectionrefused');
+      if (v === 'abort') return rt.abort('connectionrefused');
       if (v) {
         out = { status: v.status ?? out.status, headers: v.headers ?? out.headers, body: v.body ?? out.body };
         break;
@@ -147,10 +200,10 @@ export async function replay(ctx: BrowserContext, rec: Recording, base: string):
     }
     if (!out.status) {
       r.misses.push(`${req.method()} ${req.url().replace(NODE_HOST, 'node:/').slice(0, 140)}`);
-      return route.abort('connectionrefused');
+      return rt.abort('connectionrefused');
     }
     r.served.push(req.url());
-    return route.fulfill({ status: out.status, headers: replayHeaders(out.headers), body: out.body });
+    return rt.fulfill({ status: out.status, headers: replayHeaders(out.headers), body: out.body });
   });
   return r;
 }
@@ -164,9 +217,9 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
   // a whole second (plus a little): the replay's "now" in seconds is then the recording's
   const rec: Recording = { recordedAt: Math.floor(Date.now() / 1000) * 1000 + 100, entries: [] };
   await installClock(ctx, base, rec.recordedAt);
-  await ctx.route(external(base), async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.continue();
+  await route(ctx, external(base), async (rt: Route) => {
+    const req = rt.request();
+    if (req.method() === 'OPTIONS') return rt.continue();
     const headers = Object.fromEntries(Object.entries(req.headers()).filter(([k]) => !k.startsWith(':') && !/^(host|content-length|origin|referer|cookie)$/i.test(k)));
     const ctl = new AbortController();
     try {
@@ -190,9 +243,9 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
       const out = Buffer.concat(chunks);
       const h = Object.fromEntries(res.headers.entries());
       rec.entries.push({ method: req.method(), url: req.url(), post: body?.toString('base64') ?? '', status: res.status, headers: h, body: out.toString('base64') });
-      await route.fulfill({ status: res.status, headers: replayHeaders(h), body: out });
+      await rt.fulfill({ status: res.status, headers: replayHeaders(h), body: out });
     } catch {
-      await route.abort('connectionrefused');
+      await rt.abort('connectionrefused');
     }
   });
   return { done: () => rec };
@@ -204,8 +257,8 @@ export async function record(ctx: BrowserContext, base: string): Promise<{ done(
  */
 export async function liveTamper(ctx: BrowserContext, base: string): Promise<Replay> {
   const { r, tampers } = newReplay();
-  await ctx.route(external(base), async (route) => {
-    const req = route.request();
+  await route(ctx, external(base), async (rt: Route) => {
+    const req = rt.request();
     const post = req.postDataBuffer() ?? Buffer.alloc(0);
     const ask = (out: { status: number; headers: Record<string, string>; body: Buffer }): ReturnType<Tamper> => {
       for (const t of tampers) {
@@ -220,22 +273,22 @@ export async function liveTamper(ctx: BrowserContext, base: string): Promise<Rep
       }
       return null;
     };
-    if (req.method() === 'OPTIONS') return route.continue();
-    if (/\/subscribe[A-Za-z]+$/.test(req.url())) return ask({ status: 0, headers: {}, body: Buffer.alloc(0) }) === 'abort' ? route.abort('connectionrefused') : route.continue();
+    if (req.method() === 'OPTIONS') return rt.continue();
+    if (/\/subscribe[A-Za-z]+$/.test(req.url())) return ask({ status: 0, headers: {}, body: Buffer.alloc(0) }) === 'abort' ? rt.abort('connectionrefused') : rt.continue();
     let res, body;
     try {
-      res = await route.fetch();
+      res = await rt.fetch();
       body = await res.body();
     } catch {
       // unreachable, or the page or context closed meanwhile
-      return route.abort('connectionrefused').catch(() => {});
+      return rt.abort('connectionrefused').catch(() => {});
     }
     const out = { status: res.status(), headers: res.headers(), body };
     const v = ask(out);
-    if (v === 'abort') return route.abort('connectionrefused');
+    if (v === 'abort') return rt.abort('connectionrefused');
     r.served.push(req.url());
-    if (!v) return route.fulfill({ response: res, body: out.body });
-    return route.fulfill({ status: v.status ?? out.status, headers: replayHeaders(v.headers ?? out.headers), body: v.body ?? out.body });
+    if (!v) return rt.fulfill({ response: res, body: out.body });
+    return rt.fulfill({ status: v.status ?? out.status, headers: replayHeaders(v.headers ?? out.headers), body: v.body ?? out.body });
   });
   return r;
 }
