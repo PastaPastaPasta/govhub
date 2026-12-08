@@ -141,7 +141,12 @@ test.describe('tamper (replayed Testnet session)', () => {
     await page.goto('/?fixtures=0', { waitUntil: 'commit' });
     await hold.held; // a worker script is fetched and its handler is about to read it: the moment #95's test closed its context in
     // the answer goes on as soon as the context is being left or closed, whichever closeContext does first
-    page.once('framenavigated', (f) => f === page.mainFrame() && f.url() === 'about:blank' && hold.release());
+    const left = (f: import('@playwright/test').Frame) => {
+      if (f !== page.mainFrame() || f.url() !== 'about:blank') return;
+      page.off('framenavigated', left);
+      hold.release();
+    };
+    page.on('framenavigated', left);
     ctx.once('close', () => hold.release());
     await closeContext(ctx);
     // the test goes on, as the budget-header test does: a handler of the closed context that failed would fail it here
