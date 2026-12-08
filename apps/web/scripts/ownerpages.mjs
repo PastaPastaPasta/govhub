@@ -8,6 +8,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { isShortLink } from '../src/lib/shorteners.ts';
+import { externalPageHost } from '../src/lib/format.ts';
 import { isDashCentral, parseOwnerPage } from '../src/lib/ownerPages.ts';
 
 const UA = 'govhub-prerender/1 (+https://github.com/PastaPastaPasta/govhub)';
@@ -131,6 +132,7 @@ async function read(p, target, signal) {
 }
 
 async function ownerPage(p, links, signal) {
+  if (!externalPageHost(p.url, null)) throw new Error('links back to Governance');
   let target = p.url;
   let u = safeUrl(target);
   if (u && isShortLink(u.hostname)) {
