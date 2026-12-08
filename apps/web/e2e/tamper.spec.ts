@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { cspViolations, watchPage } from './helpers.ts';
-import { liveTamper, loadRecording, record, replay, saveRecording, type Replay, type Tamper } from './replay.ts';
+import { closeContext, liveTamper, loadRecording, record, replay, saveRecording, type Replay, type Tamper } from './replay.ts';
 
 /** govhub-mn-voting-test-2026-10-24 on Testnet: collateral, chain, votes and funding all provable. */
 const P = 'ab31c1fffb2eef4587f4ba85a92ddf98b3256aaf96542fe5221a0532d620708d';
@@ -63,7 +63,7 @@ test.describe('@record', () => {
     expect(r.level).toBe('verified');
     await r.drawer.getByTestId('votes-check').locator(':scope > summary').click();
     await page.waitForTimeout(3000);
-    await ctx.close();
+    await closeContext(ctx);
     saveRecording(REC, rec.done());
   });
 });
@@ -80,8 +80,17 @@ test.describe('tamper (replayed Testnet session)', () => {
   };
   const rec = existsSync(REC) ? loadRecording(REC) : null;
 
+  // every context a scenario opens is closed with its routes drained, also when the scenario ends (or fails) with it still open
+  const opened = new Set<BrowserContext>();
+  test.afterEach(async () => {
+    for (const ctx of [...opened]) await closeContext(ctx);
+    opened.clear();
+  });
+
   async function open(browser: import('@playwright/test').Browser, ...tampers: Array<Tamper | { overrides: Record<string, unknown> }>): Promise<{ page: Page; r: Replay; errors: string[]; ctx: BrowserContext }> {
     const ctx = await browser.newContext();
+    opened.add(ctx);
+    ctx.once('close', () => opened.delete(ctx));
     await testnetProfile(ctx, tampers.find((t): t is { overrides: Record<string, unknown> } => typeof t === 'object')?.overrides);
     const r = LIVE ? await liveTamper(ctx, BASE) : await replay(ctx, rec!, BASE);
     for (const t of tampers) if (typeof t === 'function') r.tamper(t);
@@ -175,7 +184,7 @@ test.describe('tamper (replayed Testnet session)', () => {
       expect(s.level, name).not.toBe('verified');
       expect(s.states.votes, name).not.toBe('proven');
       await expect(s.drawer.getByTestId('votes-check'), name).not.toContainText('Tally verified');
-      await ctx.close();
+      await closeContext(ctx);
     }
   });
 
@@ -273,7 +282,7 @@ test.describe('tamper (replayed Testnet session)', () => {
     const fundingLine = await base.drawer.locator('[data-check="funding"] .check-text').textContent();
     await truth.page.keyboard.press('Escape');
     const tag = await truth.page.locator('.p-status .tag').allTextContents();
-    await truth.ctx.close();
+    await closeContext(truth.ctx);
     const { page } = await open(browser, onUrl(talliesUrl, json((o) => { for (const t of o.tallies) if (t.govHash === P) { t.inNextBudget = !t.inNextBudget; t.rank = t.rank === 1 ? 9 : 1; } })));
     const s = await settle(page);
     expect(s.level).toBe(base.level);
@@ -323,7 +332,7 @@ test.describe('tamper (replayed Testnet session)', () => {
       expect(await glyphs(page, '[data-testid="collateral-check"]'), name).not.toContain('glyph-mismatch');
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('invalid-banner'), name).toHaveCount(0);
-      await ctx.close();
+      await closeContext(ctx);
     }
   });
 
@@ -382,7 +391,7 @@ test.describe('tamper (replayed Testnet session)', () => {
       }
       expect(await glyphs(page, '[data-testid="collateral-check"] [data-step="block"], [data-testid="collateral-check"] [data-step="chainlock"]'), name).not.toContain('glyph-verified');
       expect(await glyphs(page, '[data-testid="chain-check"]'), name).not.toContain('glyph-verified');
-      await ctx.close();
+      await closeContext(ctx);
     }
   });
 
@@ -428,7 +437,7 @@ test.describe('tamper (replayed Testnet session)', () => {
     const facts = truth.page.locator('.budget-facts');
     await expect(facts).toContainText('Allocated', { timeout: 60_000 });
     const allocated = await facts.locator('div', { hasText: 'Allocated' }).locator('dd .num').textContent();
-    await truth.ctx.close();
+    await closeContext(truth.ctx);
     const { page } = await open(browser, onUrl(talliesUrl, json((o) => { for (const t of o.tallies) t.inNextBudget = !t.inNextBudget; })));
     await page.goto('/?fixtures=0');
     await expect(page.locator('.budget-facts')).toContainText('Allocated', { timeout: 60_000 });
