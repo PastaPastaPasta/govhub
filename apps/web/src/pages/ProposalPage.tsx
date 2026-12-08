@@ -544,7 +544,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                         : host
                           ? 'The owner hasn’t posted a description here.'
                           : 'The owner set no description.'}
-                  {noneKnown && unclaimed && ' The owner can post one here by claiming the proposal.'}
+                  {noneKnown && unclaimed && ' The owner can post a description here by claiming the proposal.'}
                 </p>
               )}
               {short && (

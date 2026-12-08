@@ -274,7 +274,7 @@ describe('ProposalView without a description posted here', () => {
     who.collateral = CHECKED;
     const { el, purpose, none } = await show(SELF);
     expect(purpose).toBe('The owner set no description.');
-    expect(none).toBe('The owner set no description. The owner can post one here by claiming the proposal.');
+    expect(none).toBe('The owner set no description. The owner can post a description here by claiming the proposal.');
     expect(el.textContent).not.toContain('their own page');
     expect(el.querySelector('a.ext')).toBeNull();
   });
@@ -291,7 +291,7 @@ describe('ProposalView without a description posted here', () => {
     const { el, purpose } = await show(OUTSIDE);
     expect(purpose).toContain('it is on their own page: www.dashcentral.org/p/some-proposal');
     expect([...el.querySelectorAll('a.ext')].map((a) => a.getAttribute('href'))).toEqual([OUTSIDE, OUTSIDE]);
-    expect(el.querySelector('[data-testid="about-owner-none"]')!.textContent).toBe('The owner hasn’t posted a description here. The owner can post one here by claiming the proposal.');
+    expect(el.querySelector('[data-testid="about-owner-none"]')!.textContent).toBe('The owner hasn’t posted a description here. The owner can post a description here by claiming the proposal.');
   });
 
   it('a claimed proposal whose owner posted nothing: says so once the read is done, without offering the claim', async () => {
@@ -325,14 +325,14 @@ describe('ProposalView without a description posted here', () => {
     who.collateral = CHECKED;
     const { purpose, none } = await show('www.example.org/my-proposal');
     expect(purpose).toBe('The proposal’s link isn’t a web address.');
-    expect(none).toBe('The proposal’s link isn’t a web address. The owner can post one here by claiming the proposal.');
+    expect(none).toBe('The proposal’s link isn’t a web address. The owner can post a description here by claiming the proposal.');
   });
 
   it('a link that failed the hash check is not shown, and not mistaken for no description', async () => {
     who.collateral = CHECKED;
     content.problem = 'url';
     const { el, none } = await show(OUTSIDE);
-    expect(none).toBe('The proposal’s link isn’t shown: its data didn’t pass the hash check. The owner can post one here by claiming the proposal.');
+    expect(none).toBe('The proposal’s link isn’t shown: its data didn’t pass the hash check. The owner can post a description here by claiming the proposal.');
     expect(el.querySelector('a.ext')).toBeNull();
     expect(el.textContent).not.toContain('set no description');
   });
