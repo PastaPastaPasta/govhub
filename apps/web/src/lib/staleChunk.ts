@@ -1,7 +1,8 @@
 // A tab opened before a deploy asks for code chunks the new deploy no longer has ("Failed to fetch dynamically imported module").
 // Reloading loads the new build, and everything worth keeping survives it: proposals in progress and payments live in localStorage.
-// Sign-ins do not (their keys are kept in memory only, session/tabShare.ts), nor does a recovery phrase being created in the sign-in
-// sheet, so only an idle signed-out tab reloads by itself, once; otherwise the tab says what happened and offers the reload.
+// A sign-in does too (session/tabStore.ts), but a signed-in tab may be in the middle of a write, and a recovery phrase being created in
+// the sign-in sheet would be lost, so only an idle signed-out tab reloads by itself, once; otherwise the tab says what happened and
+// offers the reload.
 import { useSyncExternalStore } from 'react';
 
 const STALE_CHUNK = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS|Loading (?:CSS )?chunk [^ ]+ failed/i;

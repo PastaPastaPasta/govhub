@@ -852,6 +852,18 @@ privacy").
      for your identity key.
    - Sharing is turned off when the app is served from a sub-path, such as a shared GitHub Pages origin.
    - The masternode keyring and passkey outputs stay in their own tab.
+   - Each tab also keeps its sign-in (the same material, or a Dash Wallet grant's key) in sessionStorage, so a reload stays
+     signed in (`apps/web/src/session/tabStore.ts`). Only a load the browser reports as a reload (Navigation Timing
+     `type: 'reload'`) within 30 s of the `pagehide` that stamped it, or the back/forward cache, restores it. A tab reopened
+     from history, restored at browser start, duplicated, or left without `pagehide` (a crash) comes up signed out and drops
+     it. This rests on browsers reporting those loads as something other than a reload.
+   - sessionStorage is not memory: Chromium writes it to the profile's on-disk session storage and Firefox to its
+     session-restore file, by default, and the plaintext seed entropy or key can stay on disk after the tab closes.
+   - Same-origin scripts can read it, as they can ask a tab for it; it now includes a Dash Wallet key, which no other tab
+     gets. A restored wallet key is checked on chain first.
+   - An explicit sign-out removes it from every open tab and raises a sign-out counter in localStorage (no clock), so a copy
+     saved before it, in a tab that missed the message, is never used, nor is a restore that was under way.
+   - While a new build rolls out, a sign-out from a tab still on the old build does not raise the counter.
 7. **The "confirmed" vote status rests on the bridge,** and the status says so. Other bridges and relays you configured are named
    when they agree; a second source run by the same operator is no more independent (6.2).
 8. **Freshness of Platform reads is not checked** (6.6). Freshness of Core facts depends on the local clock (2.4).

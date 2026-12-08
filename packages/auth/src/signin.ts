@@ -10,7 +10,7 @@ import { IDENTITY_GAP_LIMIT, KEY_PROBE_LIMIT, SeedWallet } from './seed.ts';
 export type SessionSource = 'seed' | 'key' | 'passkey' | 'wallet';
 
 /**
- * A signed-in identity. The private key lives in memory only; `wallet` is present for seed sessions (it can derive MASTER for key
+ * A signed-in identity. The private key lives in memory (an app may keep it for the tab: apps/web/src/session/tabStore.ts); `wallet` is present for seed sessions (it can derive MASTER for key
  * additions and the funding keys for top-ups). `end()` wipes both.
  */
 export interface Session {

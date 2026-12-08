@@ -59,8 +59,10 @@ If the wallet revokes the key (or retires it for a newer one), Platform refuses 
 disabled"); the document writer also refuses before broadcasting when its identity read shows the key disabled. Every write goes
 through the wallet session's signer (`apps/web/src/session/authSession.ts`), which recognises that refusal by its shape
 (`session/keyDisabled.ts`), logs the raw error to the console, signs the tab out (wiping the key) and shows one banner, "Your
-wallet session has ended. Reconnect with App Connect to continue.", whose Reconnect button opens the App Connect sign-in again. No
-session is restored at startup (the key lives in the tab's memory only), so there is nothing to check then.
+wallet session has ended. Reconnect with App Connect to continue.", whose Reconnect button opens the App Connect sign-in again. A
+reload of the tab restores the session from the tab's sessionStorage (`apps/web/src/session/tabStore.ts`), and checks the key on
+chain first: it must still be on the identity, enabled, bound to a contract, and this key, or the tab comes up signed out. The
+other tabs never get a wallet session.
 
 A wallet session cannot top up, add a passkey, pay for or submit a proposal (each derives from or stores the signing key, which is
 temporary), request a masternode badge (it posts to the badge contract, so the token could never be posted), or open a saved

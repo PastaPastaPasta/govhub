@@ -1,6 +1,7 @@
 // One sign-in for all of this browser's open govhub tabs. The tabs hand the session to each other in memory over a BroadcastChannel
-// (same origin only); the secrets are never written anywhere (no localStorage, sessionStorage, IndexedDB or cookies), so a browser
-// restart, or closing the last tab, signs out.
+// (same origin only). Each tab also keeps its own sign-in in sessionStorage, which the browser clears when the tab closes, so a reload
+// stays signed in (session/tabStore.ts); nothing goes to localStorage, IndexedDB or cookies, and closing every tab, or the browser,
+// signs out.
 //  - A new tab (or one restored from the back/forward cache) asks, with a fresh nonce, for the session of its profile (Platform
 //    network + forum contract); a signed-in tab answers with the minimal material, and the asking tab signs in with it through the
 //    normal sign-in path (a seed: discovery's key-0 lookup, then signInWithSeed; a key: signInWithKeyBytes), checked on chain again.
@@ -31,7 +32,7 @@ const BASE58_ID = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SEEN_LIMIT = 64;
 
 /** What a tab needs to sign in again as the same identity with the same key: a seed's entropy, else the key itself. */
-interface Material {
+export interface Material {
   source: SessionSource;
   identityId: string;
   keyId: number;
@@ -80,6 +81,8 @@ export interface TabShareOptions {
   adopt(s: Session): void;
   /** Signs this tab out (another tab signed out explicitly); called only while this tab has a session. */
   drop(): void;
+  /** Another tab signed out explicitly, whether or not this tab has a session (a kept sign-in being restored is dropped too). */
+  heardSignOut?(): void;
   /** True while a received session is being rebuilt (a short "restoring" state). */
   restoring?(on: boolean): void;
   /** Another tab locked the keyring (also: a session taken over says locked): close it here and wipe its keys, now. */
@@ -165,6 +168,7 @@ export function createTabShare(o: TabShareOptions): TabShare {
     if (m.type === 'signout') {
       supersede();
       if (liveSession()) o.drop();
+      o.heardSignOut?.();
       return;
     }
     if (!o.live()) return wipeLoose(data); // fixture mode opens only the demo keyring: nothing to lock
@@ -210,6 +214,12 @@ export function createTabShare(o: TabShareOptions): TabShare {
       return;
     }
     if (g !== gen || !live()) return s.end();
+    // signed in as that same login meanwhile (this tab's kept copy, restored first): keep it, it is the same
+    const now = liveSession();
+    if (now && now.identityId === s.identityId && now.keyId === s.keyId) {
+      o.restoring?.(false);
+      return s.end();
+    }
     o.adopt(s);
     o.restoring?.(false);
   }
@@ -265,7 +275,7 @@ function materialOf(s: Session): Material | null {
 }
 
 /** Signs in with the material through the normal sign-in functions; they take ownership of the bytes (wiped on failure by the caller). */
-async function rebuild(m: Material, port: PlatformPort): Promise<Session> {
+export async function rebuild(m: Material, port: PlatformPort): Promise<Session> {
   if (m.entropy) {
     let wallet: SeedWallet;
     try {
