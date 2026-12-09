@@ -3596,8 +3596,8 @@ details.tr-group > .tr-table { margin: 0; border-radius: 0; }
   .signin-label { display: none; }
   .signin-icon { display: block; }
   /* signing in again (a reload): said in words, not only the icon */
-  .signin-button.dh-btn[data-restoring] { inline-size: auto; padding-inline: 8px; }
-  .signin-button[data-restoring] .signin-label { display: inline; font-size: 13px; }
+  .signin-button.dh-btn[data-restoring] { inline-size: auto; padding-inline: 6px; }
+  .signin-button[data-restoring] .signin-label { display: inline; font-size: 12px; }
   .signin-button[data-restoring] .signin-icon { display: none; }
 }
 

@@ -27,6 +27,7 @@ import { BadgeSettings } from '../badge/BadgeSettings.tsx';
 import { RecoverFunds } from '../auth/Recover.tsx';
 import { useAction } from '../ui/useAction.ts';
 import { WriteError } from '../ui/WriteError.tsx';
+import { useLocation } from 'react-router-dom';
 
 const lines = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 
@@ -234,11 +235,13 @@ export function SettingsPage() {
     if (customFields(registry).size > 0) setAdvanced(true);
   }, [registry]);
   // /settings#network (from the header's chain status): React Router does not scroll to fragments by itself
+  // keyed on the navigation too: "Network settings" chosen while already here scrolls to it again
+  const { hash, key } = useLocation();
   useEffect(() => {
-    const el = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+    const el = hash ? document.getElementById(hash.slice(1)) : null;
     el?.closest('details')?.setAttribute('open', '');
     el?.scrollIntoView();
-  }, []);
+  }, [hash, key]);
   const custom = customFields(draft);
   const isCustom = (...ks: Overridable[]) => ks.some((k) => custom.has(k));
 

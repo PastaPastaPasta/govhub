@@ -298,6 +298,21 @@ test.describe('settings', () => {
     expect(await samePage()).toBe(true);
     await expect(page.getByTestId('session-name')).toBeVisible();
     await expect(bar.locator('#dh-net')).toBeHidden(); // the menu closed
+
+    // chosen again from further down /settings: back at the section
+    await page.mouse.wheel(0, 3000);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
+    await bar.getByRole('button', { name: /^Network:/ }).click();
+    await bar.getByRole('link', { name: 'Network settings' }).click();
+    await expect.poll(() => page.evaluate(() => Math.round(document.getElementById('network')!.getBoundingClientRect().top))).toBeLessThan(200);
+
+    // the router's own links in the bar stay the router's: the current tab again adds no history entry
+    await bar.getByRole('link', { name: 'Polls' }).click();
+    await expect(page).toHaveURL((u) => u.pathname === '/polls');
+    const entries = await page.evaluate(() => history.length);
+    await bar.getByRole('link', { name: 'Polls' }).click();
+    expect(await page.evaluate(() => history.length)).toBe(entries);
+    expect(await samePage()).toBe(true);
   });
 });
 

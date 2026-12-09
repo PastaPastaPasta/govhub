@@ -343,7 +343,8 @@ export function Layout() {
       const event = e as globalThis.MouseEvent;
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const a = event.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
-      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+      // only the bar's own anchors: the router Links slotted into it are the router's (this runs before React's handler sees them)
+      if (!a?.href || a.getRootNode() !== el?.shadowRoot || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
       const url = new URL(a.href);
       const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       if (url.origin !== location.origin || !(url.pathname === base || url.pathname.startsWith(`${base}/`))) return;
