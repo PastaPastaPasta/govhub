@@ -3181,6 +3181,7 @@ dashhq-hash { vertical-align: middle; max-width: 100%; }
 .contest-voters li { padding-block: 4px; }
 
 .signin-button { max-inline-size: 100px; padding-inline: 10px; white-space: nowrap; }
+.signin-button[data-restoring] { max-inline-size: none; }
 .signin-icon { display: none; flex: none; }
 @media (max-width: 600px) {
   .account-btn { inline-size: 36px; min-inline-size: 36px; block-size: 36px; min-block-size: 36px; padding: 8px; border-color: transparent; background: transparent; color: var(--dh-ink-2); }
@@ -3594,6 +3595,10 @@ details.tr-group > .tr-table { margin: 0; border-radius: 0; }
   .signin-button.dh-btn { inline-size: 36px; min-block-size: 40px; padding: 0; }
   .signin-label { display: none; }
   .signin-icon { display: block; }
+  /* signing in again (a reload): said in words, not only the icon */
+  .signin-button.dh-btn[data-restoring] { inline-size: auto; padding-inline: 8px; }
+  .signin-button[data-restoring] .signin-label { display: inline; font-size: 13px; }
+  .signin-button[data-restoring] .signin-icon { display: none; }
 }
 
 /* Sign in with a Dash wallet (auth/WalletSignIn.tsx) */
