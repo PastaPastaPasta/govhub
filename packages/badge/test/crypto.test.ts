@@ -103,8 +103,18 @@ describe.each([2048, 3072] as const)('%i-bit key', (bits) => {
     await expect(finalize(k.key, preparedMsg, concat(good, Uint8Array.of(0)), inv)).rejects.toThrow();
     await expect(finalize(k.key, preparedMsg, new Uint8Array(bits / 8).fill(0xff), inv)).rejects.toThrow(/modulus/);
     await expect(finalize(k.key, preparedMsg, bigIntToBytes(k.key.n, bits / 8), inv)).rejects.toThrow(/modulus/);
-    const twin = bytesToBigInt(good) + k.key.n;
-    if (twin < 1n << BigInt(bits)) await expect(finalize(k.key, preparedMsg, bigIntToBytes(twin, bits / 8), inv)).rejects.toThrow(/modulus/);
+    // the non-reduced twin of a blind signature, on a key with room for one (see the twin case above)
+    const r = await testKeyWithRoom(bits);
+    let twinChecked = false;
+    for (let i = 0; i < 200 && !twinChecked; i++) {
+      const p = prepareBadge(bind(r.key, c), c.ownerId);
+      const bl = await blind(r.key, p.preparedMsg);
+      const twin = bytesToBigInt(rawSign(r.priv, bl.blindedMsg)) + r.key.n;
+      if (twin >= 1n << BigInt(bits)) continue;
+      await expect(finalize(r.key, p.preparedMsg, bigIntToBytes(twin, bits / 8), bl.inv)).rejects.toThrow(/modulus/);
+      twinChecked = true;
+    }
+    expect(twinChecked).toBe(true);
     await expect(finalize(k.key, preparedMsg, good, inv.slice(1))).rejects.toThrow();
     const evil = good.slice();
     evil[10]! ^= 1;
