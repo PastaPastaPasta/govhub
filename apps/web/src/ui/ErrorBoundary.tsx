@@ -33,14 +33,14 @@ export class ErrorBoundary extends Component<Props, { error: unknown; key: strin
     if (error === null) return this.props.children;
     if (isStaleChunkError(error)) {
       return (
-        <div className="stale-box" role="alert" data-testid={`${this.props.what.replace(/\W+/g, '-')}-error`}>
+        <div className="stale-box dh-notice dh-notice--warn" role="alert" data-testid={`${this.props.what.replace(/\W+/g, '-')}-error`}>
           <p>{STALE_TEXT}</p>
-          <p className="small muted">A network problem can look the same: if govhub was not updated, try again instead.</p>
+          <p className="small muted">A network problem can look the same: if Governance was not updated, try again instead.</p>
           <div className="form-actions">
-            <button type="button" className="btn btn-s" onClick={reloadNow}>
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={reloadNow}>
               Reload
             </button>
-            <button type="button" className="btn btn-s btn-quiet" onClick={this.retry}>
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={this.retry}>
               Try again
             </button>
           </div>
@@ -50,7 +50,7 @@ export class ErrorBoundary extends Component<Props, { error: unknown; key: strin
     return (
       <p className="error" role="alert">
         The {this.props.what} could not be shown ({errText(error)}).{' '}
-        <button type="button" className="btn btn-s" onClick={this.retry}>
+        <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={this.retry}>
           Try again
         </button>
       </p>

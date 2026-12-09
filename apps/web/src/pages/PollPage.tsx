@@ -3,7 +3,8 @@
 // by the SDK; the only figure that is not is the network's voting power before a poll closes, taken from the current masternode list.
 import type { Profile } from '@govhub/forum';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { Link } from '../ui/Link.tsx';
 import { useForum } from '../app/forum.tsx';
 import { mergeMyProfile } from '../lib/social.ts';
 import { useContestVotes } from '../contests/ContestVotes.tsx';
@@ -33,7 +34,7 @@ const when = (ms: number) => formatDateTime(ms / 1000);
 function Missing({ children }: { children: string }) {
   return (
     <section className="page-narrow">
-      <h1>No such poll</h1>
+      <h1 className="dh-page-header__title">No such poll</h1>
       <p>
         {children} <Link to="/polls">All masternode polls</Link>
       </p>
@@ -56,7 +57,7 @@ export function PollPage() {
   if (avail.phase === 'no')
     return (
       <section className="page-narrow polls">
-        <p className="crumbs">
+        <p className="crumbs dh-crumbs">
           <Link to="/polls">‹ Masternode polls</Link>
         </p>
         <PollsNotYet network={src.network} />
@@ -143,13 +144,13 @@ function PollBody({ poll, src }: { poll: Poll; src: DecisionSource }) {
   const featured = useMemo(() => pollAsker(poll.ownerId), [poll.ownerId]);
   return (
     <article className="proposal contest poll" data-testid="poll-page" data-kind={poll.kind}>
-      <p className="crumbs">
+      <p className="crumbs dh-crumbs">
         <Link to="/polls">‹ Masternode polls</Link>
       </p>
-      <header className="p-hero">
+      <header className="p-hero dh-page-header">
         <div className="p-title">
           <p className="pcard-kind small muted">{kindLabel(poll)} poll</p>
-          <h1>
+          <h1 className="dh-page-header__title">
             <bdi>{poll.title}</bdi>
           </h1>
         </div>
@@ -183,7 +184,7 @@ function YesNoBody({ poll, src }: { poll: YesNoPoll; src: DecisionSource }) {
   return (
     <div className="p-layout">
       <div className="p-main">
-        <section className="panel c-ballot" aria-labelledby="poll-votes-title" data-testid="poll-votes">
+        <section className="panel dh-card c-ballot" aria-labelledby="poll-votes-title" data-testid="poll-votes">
           <h2 id="poll-votes-title" className="panel-title">
             Votes
           </h2>
@@ -250,7 +251,7 @@ function YesNoBody({ poll, src }: { poll: YesNoPoll; src: DecisionSource }) {
       </div>
 
       <aside className="p-side" aria-label="Summary">
-        <section className="panel">
+        <section className="panel dh-card">
           <h2 className="panel-title">Summary</h2>
           <dl className="kv" data-testid="summary">
             <div>
@@ -320,7 +321,7 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
   return (
     <div className="p-layout">
       <div className="p-main">
-        <section className="panel c-ballot" aria-labelledby="poll-votes-title" data-testid="poll-votes">
+        <section className="panel dh-card c-ballot" aria-labelledby="poll-votes-title" data-testid="poll-votes">
           <h2 id="poll-votes-title" className="panel-title">
             Votes
           </h2>
@@ -426,7 +427,7 @@ function ChoiceBody({ poll, src }: { poll: ChoicePoll; src: DecisionSource }) {
       </div>
 
       <aside className="p-side" aria-label="Summary">
-        <section className="panel">
+        <section className="panel dh-card">
           <h2 className="panel-title">Summary</h2>
           <dl className="kv" data-testid="summary">
             <div>

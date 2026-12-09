@@ -61,7 +61,7 @@ export function BackupBox({ draft, commit, compact = false }: Pick<PayProps, 'dr
       <div className="form-actions">
         <button
           type="button"
-          className={done ? 'btn btn-s' : 'btn btn-primary'}
+          className={done ? 'btn dh-btn btn-s dh-btn--sm' : 'btn dh-btn btn-primary dh-btn--primary'}
           data-testid="p-backup-download"
           onClick={() => {
             downloadBackup(draft);
@@ -70,13 +70,13 @@ export function BackupBox({ draft, commit, compact = false }: Pick<PayProps, 'dr
         >
           Download backup
         </button>
-        <button type="button" className="btn btn-s btn-quiet" onClick={() => setShowText((v) => !v)}>
+        <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => setShowText((v) => !v)}>
           {showText ? 'Hide the text' : "Can't download? Copy it instead"}
         </button>
       </div>
       {showText && (
         <div className="pw-backup-text">
-          <textarea readOnly rows={6} value={backupFile(draft).text} aria-label="Backup file contents" />
+          <textarea className="dh-textarea" readOnly rows={6} value={backupFile(draft).text} aria-label="Backup file contents" />
           <span className="vwin-copy" onClick={mark}>
             Copy <CopyButton text={backupFile(draft).text} label="Copy the backup" />
           </span>
@@ -111,7 +111,7 @@ export function PayStep({ draft, commit, services, walletSession = false }: PayP
   return (
     <div className="pw-form" data-testid="p-pay">
       {canUnlock(draft) && (
-        <p className="notice-box small" data-testid="p-pay-final">
+        <p className="notice-box dh-notice dh-notice--info small" data-testid="p-pay-final">
           After you pay, the proposal can't be edited. To change anything, go back to Review now.
         </p>
       )}
@@ -150,13 +150,13 @@ function ChangeMethod({ core, clear }: { core: boolean; clear(): void }) {
   const [asking, setAsking] = useState(false);
   if (asking) {
     return (
-      <div className="notice-box small" role="alert" data-testid="p-pay-change-confirm">
+      <div className="notice-box dh-notice dh-notice--info small" role="alert" data-testid="p-pay-change-confirm">
         <p>Only choose another way if you have not run the gobject prepare command: once it has run, the fee is paid. Paste its transaction id above instead.</p>
         <div className="form-actions">
-          <button type="button" className="btn btn-s" onClick={clear} data-testid="p-pay-change-confirm-yes">
+          <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={clear} data-testid="p-pay-change-confirm-yes">
             I have not run it
           </button>
-          <button type="button" className="btn btn-s btn-quiet" onClick={() => setAsking(false)}>
+          <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => setAsking(false)}>
             Stay here
           </button>
         </div>
@@ -164,7 +164,7 @@ function ChangeMethod({ core, clear }: { core: boolean; clear(): void }) {
     );
   }
   return (
-    <button type="button" className="btn btn-s btn-quiet" onClick={() => (core ? setAsking(true) : clear())} data-testid="p-pay-change">
+    <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => (core ? setAsking(true) : clear())} data-testid="p-pay-change">
       Choose another way to pay
     </button>
   );
@@ -191,7 +191,7 @@ function BackToReview({ draft, commit }: Pick<PayProps, 'draft' | 'commit'>) {
   return (
     <div className="pw-back" data-testid="p-pay-back-box">
       {asking && open && (
-        <div className="notice-box small" role="alert" data-testid="p-pay-back-confirm">
+        <div className="notice-box dh-notice dh-notice--info small" role="alert" data-testid="p-pay-back-confirm">
           <p>
             {funding ? (
               <>
@@ -204,10 +204,10 @@ function BackToReview({ draft, commit }: Pick<PayProps, 'draft' | 'commit'>) {
             Going back also needs a new backup.
           </p>
           <div className="form-actions">
-            <button type="button" className="btn btn-s" onClick={back} data-testid="p-pay-back-confirm-yes">
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={back} data-testid="p-pay-back-confirm-yes">
               Go back to Review
             </button>
-            <button type="button" className="btn btn-s btn-quiet" onClick={() => setAsking(false)}>
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => setAsking(false)}>
               Stay here
             </button>
           </div>
@@ -216,7 +216,7 @@ function BackToReview({ draft, commit }: Pick<PayProps, 'draft' | 'commit'>) {
       {error && <p className="error small">{error}</p>}
       {!(asking && open) && (
         <div className="form-actions">
-          <button type="button" className="btn" disabled={!open} onClick={() => (risky ? setAsking(true) : back())} data-testid="p-pay-back">
+          <button type="button" className="btn dh-btn" disabled={!open} onClick={() => (risky ? setAsking(true) : back())} data-testid="p-pay-back">
             Back
           </button>
           {!open && (
@@ -274,18 +274,18 @@ function RelayDown({ reason, recheck, checking, override }: { reason: string; re
           <b>Don't pay yet:</b> {reason}, so your proposal could not be sent to the network after you pay. Nothing has been paid. This page checks again every minute.
         </p>
         <div className="form-actions">
-          <button type="button" className="btn btn-s" onClick={recheck} disabled={checking} data-testid="p-relay-recheck">
+          <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={recheck} disabled={checking} data-testid="p-relay-recheck">
             {checking ? 'Checking…' : 'Check again'}
           </button>
         </div>
       </div>
-      <details className="pw-details">
+      <details className="pw-details dh-disclosure">
         <summary>Advanced: already paid, or submitting with your own Dash Core?</summary>
         <p className="small">
           If you already paid this fee, or you run Dash Core and will submit the proposal yourself (the next step shows the command), you can continue. Without a working relay, nothing
           submits it for you.
         </p>
-        <button type="button" className="btn btn-s" onClick={override} data-testid="p-relay-override">
+        <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={override} data-testid="p-relay-override">
           Continue anyway
         </button>
       </details>
@@ -435,15 +435,15 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
   const ok = a.trim().toLowerCase() === words[i] && b.trim().toLowerCase() === words[j];
   const download = () => {
     const text = [
-      `govhub: recovery phrase for paying the fee of proposal "${draft.lock?.name ?? ''}" (${network}).`,
+      `Dash Governance: recovery phrase for paying the fee of proposal "${draft.lock?.name ?? ''}" (${network}).`,
       '',
       words.join(' '),
       '',
       'This phrase is not an account and never signs in. The one-time payment address for this proposal fee comes from it, and so does',
-      'the address any change goes to when govhub cannot tell which address paid.',
+      'the address any change goes to when Governance cannot tell which address paid.',
       'If money sent to those addresses was not used for the fee (for example, the browser data was cleared before the fee was paid),',
-      'open govhub > Settings > Recover funds, choose "A recovery phrase", and enter these words to send it to your wallet.',
-      'Dash wallets that restore these words do not show those addresses: use govhub\'s Recover funds.',
+      'open Governance (gov.dashhq.org) > Settings > Recover funds, choose "A recovery phrase", and enter these words to send it to your wallet.',
+      'Dash wallets that restore these words do not show those addresses: use Governance\'s Recover funds.',
       'Keep it private: anyone with these words can take money still waiting at those addresses.',
     ].join('\n');
     const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
@@ -466,9 +466,9 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
       {!checking ? (
         <>
           <p className="small">
-            Your Dash wallet sign-in can't keep the key for the one-time payment address, so govhub made these 12 words just for this payment. They are not an
+            Your Dash wallet sign-in can't keep the key for the one-time payment address, so Governance made these 12 words just for this payment. They are not an
             account and never sign in. Write them down or download them: if your payment doesn't end up paying the fee (for example, this browser's data is cleared
-            first), Settings → Recover funds with these words returns it. govhub also keeps them in this browser until the fee is paid; after that, only
+            first), Settings → Recover funds with these words returns it. Governance also keeps them in this browser until the fee is paid; after that, only
             your copy finds money that arrives late.
           </p>
           <ol className="pw-words" data-testid="p-phrase-words">
@@ -477,12 +477,12 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
             ))}
           </ol>
           <div className="form-actions">
-            <button type="button" className="btn btn-s" onClick={download} data-testid="p-phrase-download">
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={download} data-testid="p-phrase-download">
               Download the words
             </button>
           </div>
           <div className="form-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setChecking(true)} data-testid="p-phrase-next">
+            <button type="button" className="btn dh-btn btn-primary dh-btn--primary" onClick={() => setChecking(true)} data-testid="p-phrase-next">
               I saved them
             </button>
           </div>
@@ -492,20 +492,20 @@ function SavePhrase({ draft, commit, network }: Pick<PayProps, 'draft' | 'commit
           <p className="small">To check you saved them, enter two of the words from your copy.</p>
           <div className="pw-phrase-check">
             <div className="pw-field">
-              <label htmlFor="p-phrase-a">Word {i + 1}</label>
-              <input id="p-phrase-a" value={a} onChange={(e) => setA(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-a" />
+              <label className="dh-field__label" htmlFor="p-phrase-a">Word {i + 1}</label>
+              <input className="dh-input" id="p-phrase-a" value={a} onChange={(e) => setA(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-a" />
             </div>
             <div className="pw-field">
-              <label htmlFor="p-phrase-b">Word {j + 1}</label>
-              <input id="p-phrase-b" value={b} onChange={(e) => setB(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-b" />
+              <label className="dh-field__label" htmlFor="p-phrase-b">Word {j + 1}</label>
+              <input className="dh-input" id="p-phrase-b" value={b} onChange={(e) => setB(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-b" />
             </div>
           </div>
           {error && <p className="error small">{error}</p>}
           <div className="form-actions">
-            <button type="button" className="btn btn-primary" disabled={!ok} onClick={confirm} data-testid="p-phrase-saved">
+            <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={!ok} onClick={confirm} data-testid="p-phrase-saved">
               Continue
             </button>
-            <button type="button" className="btn btn-s btn-quiet" onClick={() => setChecking(false)} data-testid="p-phrase-show">
+            <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-quiet dh-btn--quiet" onClick={() => setChecking(false)} data-testid="p-phrase-show">
               Show the words again
             </button>
           </div>
@@ -547,12 +547,12 @@ function EnterPhrase({ tag, commit, network }: { tag: string; commit: PayProps['
     <div className="pw-form" data-testid="p-phrase-enter">
       <p className="small">This payment was made with the recovery phrase you saved for it. Enter those words to continue it in this browser.</p>
       <div className="pw-field">
-        <label htmlFor="p-phrase-input">Recovery phrase saved for this payment</label>
-        <textarea id="p-phrase-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-input" />
+        <label className="dh-field__label" htmlFor="p-phrase-input">Recovery phrase saved for this payment</label>
+        <textarea className="dh-textarea" id="p-phrase-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} data-testid="p-phrase-input" />
       </div>
       {error && <p className="error small">{error}</p>}
       <div className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={submit} data-testid="p-phrase-continue">
+        <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={!text.trim()} onClick={submit} data-testid="p-phrase-continue">
           Continue
         </button>
       </div>
@@ -566,7 +566,7 @@ function ShowPhrase({ draft, network, note = 'This browser keeps it until the fe
   const words = useMemo(() => (open ? phraseWords(draft, network) : null), [open, draft.paymentPhrase?.entropy, network]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!draft.paymentPhrase) return null;
   return (
-    <details className="pw-details" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} data-testid="p-phrase-show-again">
+    <details className="pw-details dh-disclosure" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} data-testid="p-phrase-show-again">
       <summary>Show the recovery phrase for this payment</summary>
       {words && (
         <ol className="pw-words" data-testid="p-phrase-again-words">
@@ -590,7 +590,7 @@ export function PhraseLeftover({ draft, services }: { draft: ProposalDraft; serv
   if (!left || !f) return null;
   const changeAt = f.changeToPayer && !f.deposits.some((x) => x.from) && f.tx && BigInt(f.tx.changeDuffs) > 0n ? f.refundAddress : null;
   return (
-    <div className="notice-box small" data-testid="p-phrase-leftover">
+    <div className="notice-box dh-notice dh-notice--info small" data-testid="p-phrase-leftover">
       <p>
         {duffsToDash(left)} {feeUnit(services.network)} from this payment is still waiting
         {changeAt ? (
@@ -698,16 +698,16 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
   if (funding?.source.kind === 'payment-phrase' && !phraseOk) return <EnterPhrase tag={funding.source.tag} commit={commit} network={network} />;
   if ('error' in signer) {
     return signer.error === 'network' ? (
-      <p className="notice-box small" data-testid="p-pay-network">
+      <p className="notice-box dh-notice dh-notice--info small" data-testid="p-pay-network">
         Paying from the browser needs a network profile whose Platform and Core networks match (Testnet or Mainnet in Settings). Pay with Dash Core instead.
       </p>
     ) : (
-      <div className="notice-box" data-testid="p-pay-signin">
+      <div className="notice-box dh-notice dh-notice--info" data-testid="p-pay-signin">
         <p className="small">
-          Paying from the browser needs a govhub sign-in: the one-time deposit address is derived from your recovery phrase (or signed-in key), so whatever is sent to it can
+          Paying from the browser needs a sign-in here: the one-time deposit address is derived from your recovery phrase (or signed-in key), so whatever is sent to it can
           always be recovered, on any device.
         </p>
-        <button type="button" className="btn btn-s" onClick={openSignIn}>
+        <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={openSignIn}>
           Sign in
         </button>
       </div>
@@ -765,10 +765,11 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
           Next you get a one-time payment address and a QR code. Scan it with DashPay or any Dash wallet on your phone, or copy the address, and send the total above.
         </p>
         <div className="pw-field">
-          <label htmlFor="p-refund">
+          <label className="dh-field__label" htmlFor="p-refund">
             Your change comes back to <span className="muted">(this is not where you pay)</span>
           </label>
           <input
+            className="dh-input"
             id="p-refund"
             data-testid="p-refund"
             value={value}
@@ -779,7 +780,7 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
           />
           {toPayer ? (
             <p className="muted small" data-testid="p-refund-payer">
-              Left empty, anything above the fee goes back to the address you pay from, in the same transaction (if govhub can't tell which, to {signer.refundLabel}).
+              Left empty, anything above the fee goes back to the address you pay from, in the same transaction (if Governance can't tell which, to {signer.refundLabel}).
               Paying from an exchange? Enter your own address: change sent back to an exchange may not reach you.
             </p>
           ) : refundOk ? (
@@ -790,7 +791,7 @@ function BrowserPay({ draft, commit, services, walletSession = false }: PayProps
         </div>
         {error && <p className="error">{error}</p>}
         <div className="form-actions">
-          <button type="button" className="btn btn-primary" disabled={!refundOk} onClick={start} data-testid="p-pay-start">
+          <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={!refundOk} onClick={start} data-testid="p-pay-start">
             Show the payment address and QR code
           </button>
         </div>
@@ -846,14 +847,14 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
                 {view.address}
               </p>
               <div className="form-actions">
-                <button type="button" className="btn btn-s" onClick={() => navigator.clipboard?.writeText(view.address)}>
+                <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={() => navigator.clipboard?.writeText(view.address)}>
                   Copy address
                 </button>
-                <a className="btn btn-s" href={view.uri}>
+                <a className="btn dh-btn btn-s dh-btn--sm" href={view.uri}>
                   Open in wallet
                 </a>
                 {services.simulatePayment && (
-                  <button type="button" className="btn btn-s btn-primary" onClick={services.simulatePayment} data-testid="p-demo-pay">
+                  <button type="button" className="btn dh-btn btn-s dh-btn--sm btn-primary dh-btn--primary" onClick={services.simulatePayment} data-testid="p-demo-pay">
                     Simulate the payment (demo)
                   </button>
                 )}
@@ -864,7 +865,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
           <p className="muted small">Keep this page open until the fee transaction is sent (a few seconds after your payment is confirmed by InstantSend).</p>
           <p className="muted small pw-change-note" data-testid="p-change-note">
             {f.changeToPayer && !f.tx ? (
-              <>Any extra goes back to the address you pay from (if govhub can't tell which: <span className="break">{f.refundAddress}</span>).</>
+              <>Any extra goes back to the address you pay from (if Governance can't tell which: <span className="break">{f.refundAddress}</span>).</>
             ) : (
               <>
                 Any extra comes back to: <span className="break">{changeAddressOf(f)}</span>
@@ -889,7 +890,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
         </p>
       )}
       {view && view.lateDuffs > 0n && (
-        <p className="notice-box small">
+        <p className="notice-box dh-notice dh-notice--info small">
           {fmt(view.lateDuffs)} arrived after the fee transaction was made and is still at {view.address}.{' '}
           {f.source.kind === 'payment-phrase'
             ? 'Settings → Recover funds with the recovery phrase you saved for this payment finds it and sends it back.'
@@ -909,23 +910,23 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
           )}
           <p className="muted small">
             {stale
-              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked). If govhub was not updated, a network problem can look the same: try again.'
+              ? 'Reloading keeps your progress: this proposal opens again at this step (sign in again if asked). If Governance was not updated, a network problem can look the same: try again.'
               : 'Progress is saved. Trying again continues where it stopped; the fee is never paid twice.'}
           </p>
           <div className="form-actions">
             {stale && (
-              <button type="button" className="btn" onClick={reloadNow} data-testid="p-pay-reload">
+              <button type="button" className="btn dh-btn" onClick={reloadNow} data-testid="p-pay-reload">
                 Reload
               </button>
             )}
-            <button type="button" className={stale ? 'btn btn-quiet' : 'btn'} onClick={retry} data-testid="p-pay-retry">
+            <button type="button" className={stale ? 'btn dh-btn btn-quiet dh-btn--quiet' : 'btn dh-btn'} onClick={retry} data-testid="p-pay-retry">
               Try again
             </button>
           </div>
         </div>
       )}
       {f.source.kind === 'payment-phrase' && <ShowPhrase draft={draft} network={services.network} />}
-      <details className="pw-details">
+      <details className="pw-details dh-disclosure">
         <summary>Details</summary>
         <p className="small muted">
           The deposit address is derived from{' '}
@@ -933,7 +934,7 @@ function Deposit(p: { draft: ProposalDraft; view: CollateralFundingView | null; 
             ? `your recovery phrase at ${proposalDepositPath(services.network, f.source.index)}`
             : f.source.kind === 'payment-phrase'
               ? `the recovery phrase you saved for this payment, at ${proposalDepositPath(services.network, f.source.index)} (Settings → Recover funds with that phrase finds it)`
-              : `your signed-in key (govhub derivation, index ${f.source.index})`}
+              : `your signed-in key (Governance derivation, index ${f.source.index})`}
           .{f.changeToPayer && ' What is left after the fee goes back to the address that paid, when it is an ordinary Dash address.'}
           Only payments that InstantSend locked or a block confirmed are spent. The fee transaction is [OP_RETURN with the proposal hash, worth {duffsToDash(GOVERNANCE_PROPOSAL_FEE_DUFFS)} {unit}] plus your change, and it is saved in this
           browser before it is sent.
@@ -980,8 +981,8 @@ function CorePay({ draft, commit, services }: PayProps) {
         <li>
           Paste the transaction id:
           <div className="pw-inline">
-            <input aria-label="Collateral transaction id" data-testid="p-txid" value={txid} onChange={(e) => setTxid(e.target.value)} spellCheck={false} autoComplete="off" placeholder="64 hex characters" />
-            <button type="button" className="btn btn-primary" disabled={!valid || busy} onClick={() => void check()} data-testid="p-txid-check">
+            <input className="dh-input" aria-label="Collateral transaction id" data-testid="p-txid" value={txid} onChange={(e) => setTxid(e.target.value)} spellCheck={false} autoComplete="off" placeholder="64 hex characters" />
+            <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={!valid || busy} onClick={() => void check()} data-testid="p-txid-check">
               {busy ? 'Checking…' : 'Check'}
             </button>
           </div>
@@ -992,7 +993,7 @@ function CorePay({ draft, commit, services }: PayProps) {
           This transaction does not pay the fee for this proposal: {result.message}. Run the exact command above: any change to the time or the data is a different proposal.
         </p>
       )}
-      {result && result.state === 'not-found' && <p className="notice-box small">No DAPI node knows this transaction yet. Wait a few seconds and check again, or check the id.</p>}
+      {result && result.state === 'not-found' && <p className="notice-box dh-notice dh-notice--info small">No DAPI node knows this transaction yet. Wait a few seconds and check again, or check the id.</p>}
       {result && result.state === 'error' && <p className="error small">Could not check it: {result.message}</p>}
       <p className="muted small">
         Dash Core keeps the proposal too: <code>gobject list-prepared</code> shows it, with the time and data, if you lose this page and the backup.

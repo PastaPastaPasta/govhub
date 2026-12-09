@@ -17,7 +17,7 @@ test.describe('masternode polls (fixtures)', () => {
     await expect(open.nth(1)).toContainText('Passing: yes 72% of yes and no');
     await expect(open.nth(2)).toContainText('Lisbon leads');
 
-    await page.locator('.polls-seg label', { hasText: 'Ended' }).click();
+    await page.getByTestId('polls-filter').getByRole('button', { name: 'Ended' }).click();
     await expect(page).toHaveURL(/show=ended/);
     const ended = page.getByTestId('ended-polls').getByTestId('poll-card');
     await expect(ended).toHaveCount(2);
@@ -25,7 +25,7 @@ test.describe('masternode polls (fixtures)', () => {
     await expect(ended.nth(0).getByTestId('poll-status')).toHaveText('Decided');
     await expect(ended.nth(1).getByTestId('poll-status')).toHaveText('Passed');
 
-    await page.locator('.polls-seg label', { hasText: 'Mine' }).click();
+    await page.getByTestId('polls-filter').getByRole('button', { name: 'Mine' }).click();
     await expect(page.getByTestId('polls-mine-signin')).toBeVisible();
     expect(errors).toEqual([]);
     expect(await cspViolations(page)).toEqual([]);
@@ -40,7 +40,7 @@ test.describe('masternode polls (fixtures)', () => {
     await expect(page.getByTestId('poll-outlook')).toContainText('Turnout 708 of about 432 needed');
     await expect(page.getByTestId('poll-description')).toContainText('Yes: the release turns the new fee schedule on');
     await expect(page.getByTestId('poll-url')).toHaveAttribute('rel', 'noopener noreferrer nofollow ugc');
-    await expect(page.getByTestId('contest-vote-panel')).toContainText('Your vote');
+    await expect(page.getByTestId('contest-vote-panel')).toContainText('Vote on this poll');
     await expect(page.getByTestId('vote-cta')).toBeVisible();
   });
 

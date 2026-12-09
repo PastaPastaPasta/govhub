@@ -32,7 +32,7 @@ export function AddChoice({ poll, onAdded }: { poll: ChoicePoll; onAdded(): void
   if (!open)
     return (
       <p className="small">
-        <button type="button" className="btn btn-s" onClick={() => setOpen(true)} data-testid="add-choice-open">
+        <button type="button" className="btn dh-btn btn-s dh-btn--sm" onClick={() => setOpen(true)} data-testid="add-choice-open">
           Add a choice
         </button>{' '}
         <span className="muted">Costs {formatDash(fund)}, paid into the vote.</span>
@@ -81,11 +81,11 @@ export function AddChoice({ poll, onAdded }: { poll: ChoicePoll; onAdded(): void
       </p>
       <div className="cvote-acts">
         {!unconfirmed && (
-          <button type="button" className="btn btn-primary" disabled={busy || fundRead.loading || !title.trim() || !!tp || !!dp || short} onClick={() => void go()} data-testid="add-choice-send">
+          <button type="button" className="btn dh-btn btn-primary dh-btn--primary" disabled={busy || fundRead.loading || !title.trim() || !!tp || !!dp || short} onClick={() => void go()} data-testid="add-choice-send">
             {busy ? 'Adding…' : `Pay ${formatDash(fund)} and add it`}
           </button>
         )}
-        <button type="button" className="btn" onClick={() => setOpen(false)} disabled={busy}>
+        <button type="button" className="btn dh-btn" onClick={() => setOpen(false)} disabled={busy}>
           Cancel
         </button>
       </div>
