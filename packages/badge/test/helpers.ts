@@ -57,6 +57,25 @@ export async function testKey(bits: 2048 | 3072) {
   return k;
 }
 
+/**
+ * A key whose modulus leaves room under 2^bits: n <= 3/4 * 2^bits, so a signature s in [0, n) has s + n < 2^bits (its non-reduced twin
+ * still fits in the signature's bytes) with probability (2^bits - n) / n >= 1/3. A random key's n can sit just under 2^bits, where that
+ * chance is near zero (#113).
+ */
+const roomy = new Map<number, { priv: KeyObject; spki: Uint8Array; key: IssuerKey }>();
+export async function testKeyWithRoom(bits: 2048 | 3072) {
+  let k = roomy.get(bits);
+  while (!k) {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: bits, publicExponent: 65537 });
+    const spki = spkiOf(privateKey);
+    const key = await importIssuerKey(spki);
+    if (key.n > (3n << BigInt(bits - 2))) continue;
+    k = { priv: privateKey, spki, key };
+    roomy.set(bits, k);
+  }
+  return k;
+}
+
 export type BadgeContext = Omit<BadgeFields, 'keyId'>;
 const NETS = ['mainnet', 'testnet', 'devnet', 'regtest'] as const;
 
