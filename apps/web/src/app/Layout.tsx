@@ -336,8 +336,26 @@ export function Layout() {
       url.searchParams.delete('profile');
       navigate(`${url.pathname}${url.search}${url.hash}`);
     };
-    bar.current?.addEventListener('dashhq-network', change);
-    return () => bar.current?.removeEventListener('dashhq-network', change);
+    // The bar's own links to this app (the product name, "Network settings") are plain anchors in its shadow DOM: followed, they would
+    // load a fresh page, which comes up signed out (a kept sign-in is restored on a reload only, session/tabStore.ts). A plain click on
+    // one goes through the router instead; links the bar or the router already handled, other sites, and new-tab clicks are left alone.
+    const follow = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const a = event.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
+      if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+      const url = new URL(a.href);
+      const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+      if (url.origin !== location.origin || !(url.pathname === base || url.pathname.startsWith(`${base}/`))) return;
+      event.preventDefault();
+      navigate(`${url.pathname.slice(base.length) || '/'}${url.search}${url.hash}`);
+    };
+    const el = bar.current;
+    el?.addEventListener('dashhq-network', change);
+    el?.addEventListener('click', follow);
+    return () => {
+      el?.removeEventListener('dashhq-network', change);
+      el?.removeEventListener('click', follow);
+    };
   }, [navigate]);
   const requestedNetwork = new URLSearchParams(loc.search).get('network');
   const unsupportedNetwork = requestedNetwork && !['mainnet', 'testnet', 'main', 'test'].includes(requestedNetwork);

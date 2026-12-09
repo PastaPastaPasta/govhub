@@ -276,6 +276,29 @@ test.describe('settings', () => {
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
+
+  test("the shell's own links (the product name, Network settings) stay in the page: a sign-in is kept", async ({ page }) => {
+    // a demo sign-in lives in this page's memory only, so any page load would sign it out
+    await gotoFixtures(page, '/polls');
+    await page.getByTestId('session-button').click();
+    await page.getByRole('button', { name: /^Alice$/ }).click();
+    await expect(page.getByTestId('session-name')).toBeVisible();
+    await page.evaluate(() => ((window as unknown as { samePage: boolean }).samePage = true));
+    const samePage = () => page.evaluate(() => (window as unknown as { samePage?: boolean }).samePage === true);
+    const bar = page.locator('dashhq-bar');
+
+    await bar.locator('a.product').click();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+    expect(await samePage()).toBe(true);
+    await expect(page.getByTestId('session-name')).toBeVisible();
+
+    await bar.getByRole('button', { name: /^Network:/ }).click();
+    await bar.getByRole('link', { name: 'Network settings' }).click();
+    await expect(page).toHaveURL((u) => u.pathname === '/settings' && u.hash === '#network');
+    expect(await samePage()).toBe(true);
+    await expect(page.getByTestId('session-name')).toBeVisible();
+    await expect(bar.locator('#dh-net')).toBeHidden(); // the menu closed
+  });
 });
 
 test('built page ships the strict CSP', async ({ page }) => {
