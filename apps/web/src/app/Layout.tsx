@@ -339,7 +339,8 @@ export function Layout() {
     // The bar's own links to this app (the product name, "Network settings") are plain anchors in its shadow DOM: followed, they would
     // load a fresh page, which comes up signed out (a kept sign-in is restored on a reload only, session/tabStore.ts). A plain click on
     // one goes through the router instead; links the bar or the router already handled, other sites, and new-tab clicks are left alone.
-    const follow = (event: MouseEvent) => {
+    const follow = (e: Event) => {
+      const event = e as globalThis.MouseEvent;
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const a = event.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
       if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
