@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { bigIntToBytes, bytesToBigInt, concat, toHex } from '../src/bytes.ts';
 import { blind, finalize, importIssuerKey, prepare, prepareBadge, verify, verifyBadgeSignature, type IssuerKey } from '../src/client.ts';
 import { buildBadgeMessage } from '../src/format.ts';
-import { bind, issueBadge, randomCtx, rawSign, rnd, testKey, type IssuedBadge } from './helpers.ts';
+import { bind, issueBadge, randomCtx, rawSign, rnd, testKey, testKeyWithRoom, type IssuedBadge } from './helpers.ts';
 
 describe.each([2048, 3072] as const)('%i-bit key', (bits) => {
   let k: Awaited<ReturnType<typeof testKey>>;
@@ -80,11 +80,15 @@ describe.each([2048, 3072] as const)('%i-bit key', (bits) => {
     const len = bits / 8;
     expect(await check({ sig: bigIntToBytes(k.key.n, len) })).toBe(false);
     expect(await check({ sig: new Uint8Array(len).fill(0xff) })).toBe(false);
-    for (let i = 0; i < 40; i++) {
-      const b = await issueBadge(k, randomCtx());
-      const twin = bytesToBigInt(b.sig) + k.key.n;
+    // a key with room under 2^bits: each signature has a twin that fits with probability >= 1/3, so 200 tries all missing is
+    // (2/3)^200 < 1e-35 (a random key's modulus can leave almost none: #113)
+    const r = await testKeyWithRoom(bits);
+    for (let i = 0; i < 200; i++) {
+      const b = await issueBadge(r, randomCtx());
+      expect(await verifyBadgeSignature(bind(r.key, b.ctx), { ownerId: b.ctx.ownerId, msgPrefix: b.msgPrefix, sig: b.sig })).toBe(true);
+      const twin = bytesToBigInt(b.sig) + r.key.n;
       if (twin >= 1n << BigInt(bits)) continue;
-      expect(await verifyBadgeSignature(bind(k.key, b.ctx), { ownerId: b.ctx.ownerId, msgPrefix: b.msgPrefix, sig: bigIntToBytes(twin, len) })).toBe(false);
+      expect(await verifyBadgeSignature(bind(r.key, b.ctx), { ownerId: b.ctx.ownerId, msgPrefix: b.msgPrefix, sig: bigIntToBytes(twin, len) })).toBe(false);
       return;
     }
     throw new Error('no twin candidate found');
