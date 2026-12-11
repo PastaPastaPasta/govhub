@@ -119,6 +119,30 @@ describe('ContestPage', () => {
     expect(discussion.props!.featured).toMatchObject({ ids: ['3Yos9bTgS21oDhEqc99f5Eyvq1axrvznkTLAjhiAXCat', 'eUJLdV1mRNVYAMdHYV3nSiwKu2EBB1jGfVKUuCDeUE2'], chip: 'contender', view: 'Contenders' });
   });
 
+  it.each(['mainnet', 'testnet'] as const)("links each contender's full identity id to Platform Explorer on %s, with a copy button", async (network) => {
+    const writeText = vi.fn(async (_: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    hold.src = { ...hold.src, network };
+    const { el } = await render(at('/names/ther0adn0ttaken'));
+    await settle();
+    const ids = discussion.props!.featured.ids;
+    const rows = [...el.querySelectorAll('[data-testid="contender-id"]')];
+    expect(rows).toHaveLength(ids.length);
+    for (const row of rows) {
+      const link = row.querySelector('a')!;
+      const id = link.dataset.full!;
+      expect(ids).toContain(id);
+      expect(link.getAttribute('aria-label')).toBe(`Identity ${id} on Platform Explorer (${network})`);
+      expect(link.getAttribute('href')).toBe(`https://${network === 'testnet' ? 'testnet.' : ''}platform-explorer.com/identity/${id}`);
+      expect(link.target).toBe('_blank');
+      expect(link.rel).toContain('noopener');
+      await click(row.querySelector('button[aria-label="Copy identity ID"]')!);
+      await flush();
+      expect(writeText).toHaveBeenLastCalledWith(id);
+      expect(row.textContent).toContain('Copied');
+    }
+  });
+
   it('marks the winner of a decided contest', async () => {
     const { el } = await render(at('/names/dashpay'));
     await settle();

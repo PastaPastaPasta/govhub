@@ -13,13 +13,17 @@ import { contenders } from '../lib/social.ts';
 import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
 import { ReadError } from '../ui/ReadError.tsx';
 import { useAsync } from '../ui/hooks.ts';
-import { formatDateTime, formatDuration, formatInt } from '../lib/format.ts';
+import { formatDateTime, formatDuration, formatInt, shortHash } from '../lib/format.ts';
 import { contestKey, displayName, isContestedLabel, normalizeLabel, percent, phaseOf, registersAs, VOTE_CHANGES, type Contender, type ContestState, type Phase } from '../contests/model.ts';
 import { BallotBar, contenderClass, contestHref } from '../contests/ui.tsx';
 import { ContestVotePanel } from '../contests/VotePanel.tsx';
 import { useContestVotes } from '../contests/ContestVotes.tsx';
 import { authorLabel } from '../lib/social.ts';
 import { useClockMs, useContestSource } from '../contests/useContests.ts';
+import { identityExplorerUrl } from '../lib/explorer.ts';
+import { CopyButton } from '../ui/vote/common.tsx';
+import type { CoreNetwork } from '../data/types.ts';
+import '../voting/voting.css';
 
 /** How long after voting closes the page reads the contest again, for the result. */
 const CLOSING_REREAD_MS = 20_000;
@@ -176,7 +180,7 @@ function ContestView({ label }: { label: string }) {
             <BallotBar state={s} />
             <ol className="c-choices" data-testid="contenders">
               {s.contenders.map((c, i) => (
-                <ContenderRow key={c.identityId} c={c} rank={i} total={s.total} won={winner === c.identityId} dpns={who.names.get(c.identityId)} profile={who.profiles.get(c.identityId)} />
+                <ContenderRow key={c.identityId} network={src.network} c={c} rank={i} total={s.total} won={winner === c.identityId} dpns={who.names.get(c.identityId)} profile={who.profiles.get(c.identityId)} />
               ))}
               <li className="c-choice">
                 <span className="c-swatch cb-abstain" aria-hidden="true" />
@@ -251,7 +255,7 @@ function Tally({ n, total }: { n: number; total: number }) {
   );
 }
 
-function ContenderRow({ c, rank, total, won, dpns, profile }: { c: Contender; rank: number; total: number; won: boolean; dpns?: string | undefined; profile?: Profile | undefined }) {
+function ContenderRow({ network, c, rank, total, won, dpns, profile }: { network: CoreNetwork; c: Contender; rank: number; total: number; won: boolean; dpns?: string | undefined; profile?: Profile | undefined }) {
   return (
     <li className={`c-choice${won ? ' c-won' : ''}`} data-testid="contender">
       <span className={`c-swatch ${contenderClass(rank)}`} aria-hidden="true" />
@@ -260,6 +264,19 @@ function ContenderRow({ c, rank, total, won, dpns, profile }: { c: Contender; ra
           <Avatar id={c.identityId} profile={profile} size={22} />
           <AuthorName id={c.identityId} profile={profile} dpns={dpns} />
           {won && <span className="tag ctag-won">Got the name</span>}
+        </span>
+        <span className="c-id small" data-testid="contender-id">
+          <a
+            className="c-id-link mono-ish"
+            href={identityExplorerUrl(network, c.identityId)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-full={c.identityId}
+            aria-label={`Identity ${c.identityId} on Platform Explorer (${network})`}
+          >
+            {shortHash(c.identityId, 6)}
+          </a>
+          <CopyButton text={c.identityId} label="Copy identity ID" />
         </span>
         {c.requested && (
           <span className="small muted">
