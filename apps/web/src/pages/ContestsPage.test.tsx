@@ -3,7 +3,7 @@
 // a search narrows both, and a contest page shows every choice with its tally.
 import { act, StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { contestKey } from '../contests/model.ts';
 import { fixtureContests, type ContestSource } from '../contests/source.ts';
 import { button, click, flush, render, type } from '../test/render.tsx';
@@ -121,7 +121,12 @@ describe('ContestPage', () => {
 
   it.each(['mainnet', 'testnet'] as const)("links each contender's full identity id to Platform Explorer on %s, with a copy button", async (network) => {
     const writeText = vi.fn(async (_: string) => {});
+    const had = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    onTestFinished(() => {
+      if (had) Object.defineProperty(navigator, 'clipboard', had);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    });
     hold.src = { ...hold.src, network };
     const { el } = await render(at('/names/ther0adn0ttaken'));
     await settle();

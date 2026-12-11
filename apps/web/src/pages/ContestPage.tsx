@@ -20,6 +20,7 @@ import { ContestVotePanel } from '../contests/VotePanel.tsx';
 import { useContestVotes } from '../contests/ContestVotes.tsx';
 import { authorLabel } from '../lib/social.ts';
 import { useClockMs, useContestSource } from '../contests/useContests.ts';
+import type { ContestSource } from '../contests/source.ts';
 import { identityExplorerUrl } from '../lib/explorer.ts';
 import { CopyButton } from '../ui/vote/common.tsx';
 import type { CoreNetwork } from '../data/types.ts';
@@ -103,9 +104,9 @@ function ContestView({ label }: { label: string }) {
   const open = useAsync(() => src.open().catch(() => []), [src]);
   const endsAt = open.data?.find((c) => c.label === label)?.endsAt ?? null;
   // while a closed contest waits for its result it is read again in the background: the page keeps showing the last good read
-  const [fresh, setFresh] = useState<{ key: string; s: ContestState } | null>(null);
+  const [fresh, setFresh] = useState<{ key: string; src: ContestSource; s: ContestState } | null>(null);
   const [rereads, setRereads] = useState(0);
-  const s = fresh?.key === label && state.data ? fresh.s : state.data;
+  const s = fresh?.key === label && fresh.src === src && state.data ? fresh.s : state.data;
   const who = useIdentities(s ? s.contenders.map((c) => c.identityId) : []);
   // the contenders are this discussion's featured authors, as a proposal's owner is on its page
   const contenderKey = s ? s.contenders.map((c) => c.identityId).sort().join(',') : '';
@@ -117,7 +118,7 @@ function ContestView({ label }: { label: string }) {
     const t = setTimeout(() => {
       src.forget(label);
       src.state(label).then(
-        (x) => live && setFresh({ key: label, s: x }),
+        (x) => live && setFresh({ key: label, src, s: x }),
         () => live && setRereads((n) => n + 1), // try again in a while
       );
     }, CLOSING_REREAD_MS);
@@ -132,7 +133,7 @@ function ContestView({ label }: { label: string }) {
     if (!sentHere) return;
     let live = true;
     src.state(label).then(
-      (x) => live && setFresh({ key: label, s: x }),
+      (x) => live && setFresh({ key: label, src, s: x }),
       () => {},
     );
     return () => {
