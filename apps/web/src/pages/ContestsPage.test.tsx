@@ -3,7 +3,7 @@
 // a search narrows both, and a contest page shows every choice with its tally.
 import { act, StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { contestKey } from '../contests/model.ts';
 import { fixtureContests, type ContestSource } from '../contests/source.ts';
 import { button, click, flush, render, type } from '../test/render.tsx';
@@ -117,6 +117,36 @@ describe('ContestPage', () => {
     // the discussion hangs off the contest itself, with the contenders featured as a proposal's owner is
     expect(discussion.props!.govHash).toBe(contestKey('ther0adn0ttaken'));
     expect(discussion.props!.featured).toMatchObject({ ids: ['3Yos9bTgS21oDhEqc99f5Eyvq1axrvznkTLAjhiAXCat', 'eUJLdV1mRNVYAMdHYV3nSiwKu2EBB1jGfVKUuCDeUE2'], chip: 'contender', view: 'Contenders' });
+  });
+
+  it.each(['mainnet', 'testnet'] as const)("links each contender's full identity id to Platform Explorer on %s, with a copy button", async (network) => {
+    const writeText = vi.fn(async (_: string) => {});
+    const had = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    onTestFinished(() => {
+      if (had) Object.defineProperty(navigator, 'clipboard', had);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    });
+    hold.src = { ...hold.src, network };
+    const { el } = await render(at('/names/ther0adn0ttaken'));
+    await settle();
+    const ids = discussion.props!.featured.ids;
+    const rows = [...el.querySelectorAll('[data-testid="contender-id"]')];
+    expect(rows).toHaveLength(ids.length);
+    for (const row of rows) {
+      const link = row.querySelector('a')!;
+      const id = link.dataset.full!;
+      expect(ids).toContain(id);
+      expect(link.textContent).toBe(`${id.slice(0, 5)}…${id.slice(-5)}`);
+      expect(link.getAttribute('aria-label')).toBe(`Identity ${link.textContent} on Platform Explorer (${network}), opens in a new tab`);
+      expect(link.getAttribute('href')).toBe(`https://${network === 'testnet' ? 'testnet.' : ''}platform-explorer.com/identity/${id}`);
+      expect(link.target).toBe('_blank');
+      expect(link.rel).toContain('noopener');
+      await click(row.querySelector('button[aria-label="Copy identity ID"]')!);
+      await flush();
+      expect(writeText).toHaveBeenLastCalledWith(id);
+      expect(row.textContent).toContain('Copied');
+    }
   });
 
   it('marks the winner of a decided contest', async () => {

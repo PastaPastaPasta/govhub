@@ -297,3 +297,48 @@
 .cvote-guest p {
   margin: 0;
 }
+.c-id {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-inline-size: 0;
+  color: var(--ink-3);
+}
+.c-id-link {
+  position: relative;
+  color: inherit;
+  text-decoration-color: var(--line-strong);
+}
+.c-id-link:hover,
+.c-id-link:focus-visible {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.c-id-link::after {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: 5;
+  inline-size: max-content;
+  max-inline-size: min(28rem, calc(100vw - 5rem));
+  overflow-wrap: anywhere;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  pointer-events: none;
+}
+.c-id-link:focus-visible::after {
+  content: attr(data-full);
+}
+@media (hover: hover) {
+  .c-id-link:hover::after {
+    content: attr(data-full);
+  }
+}
+.c-id .vcopy:hover {
+  color: var(--ink);
+  background: var(--sunk);
+}
