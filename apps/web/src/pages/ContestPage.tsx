@@ -272,9 +272,9 @@ function ContenderRow({ network, c, rank, total, won, dpns, profile }: { network
             target="_blank"
             rel="noopener noreferrer"
             data-full={c.identityId}
-            aria-label={`Identity ${c.identityId} on Platform Explorer (${network})`}
+            aria-label={`Identity ${shortHash(c.identityId, 5)} on Platform Explorer (${network}), opens in a new tab`}
           >
-            {shortHash(c.identityId, 6)}
+            {shortHash(c.identityId, 5)}
           </a>
           <CopyButton text={c.identityId} label="Copy identity ID" />
         </span>

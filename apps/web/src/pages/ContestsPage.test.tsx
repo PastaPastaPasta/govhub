@@ -132,7 +132,8 @@ describe('ContestPage', () => {
       const link = row.querySelector('a')!;
       const id = link.dataset.full!;
       expect(ids).toContain(id);
-      expect(link.getAttribute('aria-label')).toBe(`Identity ${id} on Platform Explorer (${network})`);
+      expect(link.textContent).toBe(`${id.slice(0, 5)}…${id.slice(-5)}`);
+      expect(link.getAttribute('aria-label')).toBe(`Identity ${link.textContent} on Platform Explorer (${network}), opens in a new tab`);
       expect(link.getAttribute('href')).toBe(`https://${network === 'testnet' ? 'testnet.' : ''}platform-explorer.com/identity/${id}`);
       expect(link.target).toBe('_blank');
       expect(link.rel).toContain('noopener');
