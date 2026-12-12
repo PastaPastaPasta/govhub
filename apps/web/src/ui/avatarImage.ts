@@ -37,10 +37,44 @@ export function isExternalAvatarUrl(url: string | undefined): url is string {
   }
 }
 
+const DRIVE_FILE_ID = /^[A-Za-z0-9_-]{10,128}$/;
+
+/**
+ * Rewrites Google Drive file URLs (used by DashPay mobile for profile pictures) to Google's CORS-enabled
+ * image CDN (`https://lh3.googleusercontent.com/d/<id>`). Direct Drive endpoints (`drive.usercontent.google.com/download`,
+ * `drive.google.com/uc`) reject cross-site browser requests with missing CORS headers and `Cross-Origin-Resource-Policy:
+ * same-site` (`ERR_BLOCKED_BY_ORB`). The fetched image is still verified against `avatarHash` / `avatarFingerprint`.
+ */
+export function resolveAvatarFetchUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return raw;
+    let fileId: string | null = null;
+    if (u.hostname === 'drive.usercontent.google.com') {
+      fileId = u.searchParams.get('id');
+    } else if (u.hostname === 'drive.google.com') {
+      const m = /^\/file\/d\/([^/]+)/.exec(u.pathname);
+      fileId = m ? m[1]! : u.searchParams.get('id');
+    }
+    if (fileId && DRIVE_FILE_ID.test(fileId)) {
+      return `https://lh3.googleusercontent.com/d/${fileId}`;
+    }
+  } catch {
+    // leave invalid URLs untouched for downstream validation
+  }
+  return raw;
+}
+
 export function bytesToHex(bytes: Uint8Array): string {
   let out = '';
   for (let i = 0; i < bytes.length; i++) out += bytes[i]!.toString(16).padStart(2, '0');
   return out;
+}
+
+export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /**
@@ -84,36 +118,51 @@ export function hammingDistance(a: Uint8Array, b: Uint8Array): number {
   return dist;
 }
 
-function sampleRgba(source: CanvasImageSource, sw: number, sh: number, w: number, h: number): Uint8ClampedArray {
+function sampleRgba(source: CanvasImageSource, sw: number, sh: number, w: number, h: number, smooth = true): Uint8ClampedArray {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available in this browser.');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingEnabled = smooth;
+  if (smooth) ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, sw, sh, 0, 0, w, h);
   return ctx.getImageData(0, 0, w, h).data;
 }
 
 /** Computes the DashPay `CocoaImageDHash` (9×9) fingerprint for writing a profile document. */
 export function computeDHash(source: CanvasImageSource, width: number, height: number): Uint8Array {
-  return dhashFromRgba(sampleRgba(source, width, height, 9, 9), 9, 9, 'cocoa');
+  return dhashFromRgba(sampleRgba(source, width, height, 9, 9, true), 9, 9, 'cocoa');
 }
 
-/** Computes both DashPay mobile (`cocoa`, 9×9) and Dash Evo Tool (`det`, 9×8) dHashes for cross-client verification. */
-export function computeBothDHashes(source: CanvasImageSource, width: number, height: number): { cocoa: Uint8Array; det: Uint8Array } {
+export interface DHashSet {
+  /** Smoothed 9×9 `CocoaImageDHash` (iOS CocoaImageHashing & govhub). */
+  cocoa: Uint8Array;
+  /** Smoothed 9×8 Rec.601 luma dHash (Dash Evo Tool). */
+  det: Uint8Array;
+  /** Unsmoothed 9×9 `CocoaImageDHash` (matches Android `Bitmap.createScaledBitmap(..., 9, 9, true)` unfiltered 2×2 bilerp on large downscales). */
+  cocoaAndroid?: Uint8Array;
+}
+
+/** Computes DashPay iOS/govhub (`cocoa`, 9×9 smoothed), Android (`cocoaAndroid`, 9×9 unsmoothed), and Dash Evo Tool (`det`, 9×8) dHashes for cross-client verification. */
+export function computeBothDHashes(source: CanvasImageSource, width: number, height: number): DHashSet {
   return {
-    cocoa: dhashFromRgba(sampleRgba(source, width, height, 9, 9), 9, 9, 'cocoa'),
-    det: dhashFromRgba(sampleRgba(source, width, height, 9, 8), 9, 8, 'det'),
+    cocoa: dhashFromRgba(sampleRgba(source, width, height, 9, 9, true), 9, 9, 'cocoa'),
+    cocoaAndroid: dhashFromRgba(sampleRgba(source, width, height, 9, 9, false), 9, 9, 'cocoa'),
+    det: dhashFromRgba(sampleRgba(source, width, height, 9, 8, true), 9, 8, 'det'),
   };
 }
 
-/** Best Hamming distance against either DashPay mobile (9×9) or Dash Evo Tool (9×8) dHash variants. */
-export function dhashMatch(actual: { cocoa: Uint8Array; det: Uint8Array }, expected: Uint8Array): { distance: number; actual: Uint8Array } {
-  const dCocoa = hammingDistance(actual.cocoa, expected);
-  const dDet = hammingDistance(actual.det, expected);
-  return dCocoa <= dDet ? { distance: dCocoa, actual: actual.cocoa } : { distance: dDet, actual: actual.det };
+/** Best Hamming distance against DashPay mobile (smoothed or Android unsmoothed 9×9) and Dash Evo Tool (9×8) dHash variants. */
+export function dhashMatch(actual: DHashSet, expected: Uint8Array): { distance: number; actual: Uint8Array } {
+  const candidates = actual.cocoaAndroid ? [actual.cocoa, actual.cocoaAndroid, actual.det] : [actual.cocoa, actual.det];
+  let best = { distance: hammingDistance(candidates[0]!, expected), actual: candidates[0]! };
+  for (let i = 1; i < candidates.length; i++) {
+    const c = candidates[i]!;
+    const d = hammingDistance(c, expected);
+    if (d < best.distance) best = { distance: d, actual: c };
+  }
+  return best;
 }
 
 function tag4(bytes: Uint8Array, off: number): string {
@@ -423,9 +472,10 @@ export async function importAvatarUrl(raw: string, signal?: AbortSignal): Promis
   }
 
   const url = parseImportUrl(trimmed);
+  const fetchUrl = resolveAvatarFetchUrl(url.toString());
   let res: Response;
   try {
-    res = await fetch(url.toString(), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal });
+    res = await fetch(fetchUrl, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal });
   } catch (e) {
     if (signal?.aborted) throw e;
     throw new Error('Could not read that URL to compute its semantic hash (the host may block cross-site access). Use a CORS-enabled image host or drop the image file here instead.');
@@ -447,7 +497,7 @@ export async function importAvatarUrl(raw: string, signal?: AbortSignal): Promis
   const previewSrc = await blobToDataUrl(typed);
   const { img, width, height } = await loadImage(previewSrc);
   return {
-    avatarUrl: trimmed,
+    avatarUrl: fetchUrl !== url.toString() ? fetchUrl : trimmed,
     avatarHash: sha256(rawBytes),
     avatarFingerprint: computeDHash(img, width, height),
     previewSrc,
@@ -459,7 +509,7 @@ export async function importAvatarUrl(raw: string, signal?: AbortSignal): Promis
 
 export type AvatarVerifyResult =
   | { status: 'none' }
-  | { status: 'verified'; src: string; distance: number; actualHex: string; expectedHex: string }
+  | { status: 'verified'; src: string; distance: number; actualHex: string; expectedHex: string; via: 'sha256' | 'dhash' }
   | { status: 'mismatch'; distance: number; actualHex: string; expectedHex: string }
   | { status: 'unverified-cors'; src: string; expectedHex?: string }
   | { status: 'inline'; src: string }
@@ -473,29 +523,59 @@ export function clearAvatarVerifyCache(): void {
 }
 
 /**
- * Fetches/decodes a profile's `avatarUrl` and checks its semantic hash (dHash) against `avatarFingerprint`.
- * - External hosts that allow CORS are fetched once, dHash-checked, and displayed if Hamming distance <= 12 (blocked on mismatch).
+ * Fetches/decodes a profile's `avatarUrl` and verifies it against its DashPay hashes:
+ * - Exact SHA-256 (`avatarHash`, 32 bytes) is checked first; an exact byte match always verifies.
+ * - Otherwise, semantic hash (dHash, `avatarFingerprint`, 8 bytes) is checked against smoothed iOS/govhub (9×9),
+ *   unsmoothed Android (9×9), and DET (9×8) variants; Hamming distance <= 12 verifies, else blocked as `mismatch`.
  * - External hosts that block CORS fall back to direct `<img>` display marked `unverified-cors` (never shown on proven mismatch).
- * - Inline `data:` URIs with `avatarFingerprint` are dHash-checked locally; legacy forum `data:` URIs render as `inline`.
+ * - Inline `data:` URIs with neither hash render as `inline`.
  */
-export function verifyProfileAvatar(avatarUrl: string | undefined, avatarFingerprint: Uint8Array | undefined): Promise<AvatarVerifyResult> {
+export function verifyProfileAvatar(
+  avatarUrl: string | undefined,
+  avatarFingerprint: Uint8Array | undefined,
+  avatarHash?: Uint8Array | undefined,
+): Promise<AvatarVerifyResult> {
   if (!avatarUrl) return Promise.resolve({ status: 'none' });
   const fpHex = avatarFingerprint && avatarFingerprint.length === 8 ? bytesToHex(avatarFingerprint) : '';
-  const key = `${avatarUrl}|${fpHex}`;
+  const hashHex = avatarHash && avatarHash.length === 32 ? bytesToHex(avatarHash) : '';
+  const key = `${avatarUrl}|${fpHex}|${hashHex}`;
   const hit = verifyCache.get(key);
   if (hit) return hit;
+
+  const checkHashes = (src: string, rawBytes: Uint8Array, img: HTMLImageElement, width: number, height: number): AvatarVerifyResult => {
+    if (avatarHash && avatarHash.length === 32) {
+      const actualSha = sha256(rawBytes);
+      if (bytesEqual(actualSha, avatarHash)) {
+        return {
+          status: 'verified',
+          src,
+          distance: 0,
+          actualHex: fpHex || hashHex,
+          expectedHex: fpHex || hashHex,
+          via: 'sha256',
+        };
+      }
+    }
+    if (avatarFingerprint && avatarFingerprint.length === 8) {
+      const { distance, actual } = dhashMatch(computeBothDHashes(img, width, height), avatarFingerprint);
+      const actualHex = bytesToHex(actual);
+      return distance <= DHASH_MAX_DISTANCE
+        ? { status: 'verified', src, distance, actualHex, expectedHex: fpHex, via: 'dhash' }
+        : { status: 'mismatch', distance, actualHex, expectedHex: fpHex };
+    }
+    if (avatarHash && avatarHash.length === 32) {
+      return { status: 'mismatch', distance: 64, actualHex: bytesToHex(sha256(rawBytes)).slice(0, 16), expectedHex: hashHex.slice(0, 16) };
+    }
+    return { status: 'unverified-cors', src };
+  };
 
   const work = (async (): Promise<AvatarVerifyResult> => {
     if (avatarUrl.startsWith('data:')) {
       if (!isAvatarDataUri(avatarUrl, AVATAR_MAX_CHARS)) return { status: 'error', reason: 'unsupported or truncated data image' };
-      if (!avatarFingerprint || avatarFingerprint.length !== 8) return { status: 'inline', src: avatarUrl };
+      if (!fpHex && !hashHex) return { status: 'inline', src: avatarUrl };
       try {
         const { img, width, height } = await loadImage(avatarUrl);
-        const { distance, actual } = dhashMatch(computeBothDHashes(img, width, height), avatarFingerprint);
-        const actualHex = bytesToHex(actual);
-        return distance <= DHASH_MAX_DISTANCE
-          ? { status: 'verified', src: avatarUrl, distance, actualHex, expectedHex: fpHex }
-          : { status: 'mismatch', distance, actualHex, expectedHex: fpHex };
+        return checkHashes(avatarUrl, dataUrlToBytes(avatarUrl), img, width, height);
       } catch {
         return { status: 'error', reason: 'image could not be decoded' };
       }
@@ -503,11 +583,12 @@ export function verifyProfileAvatar(avatarUrl: string | undefined, avatarFingerp
 
     if (!isExternalAvatarUrl(avatarUrl)) return { status: 'error', reason: 'unsupported URL' };
 
+    const fetchUrl = resolveAvatarFetchUrl(avatarUrl);
     let res: Response;
     try {
-      res = await fetch(avatarUrl, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      res = await fetch(fetchUrl, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
     } catch {
-      return { status: 'unverified-cors', src: avatarUrl, ...(fpHex ? { expectedHex: fpHex } : {}) };
+      return { status: 'unverified-cors', src: fetchUrl, ...(fpHex ? { expectedHex: fpHex } : {}) };
     }
     if (!res.ok) return { status: 'error', reason: `HTTP ${res.status}` };
     const ct = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
@@ -517,17 +598,14 @@ export function verifyProfileAvatar(avatarUrl: string | undefined, avatarFingerp
     const blob = await res.blob();
     if (blob.size === 0 || blob.size > MAX_IMPORT_BYTES) return { status: 'error', reason: 'invalid image size' };
 
+    const rawBytes = new Uint8Array(await blob.arrayBuffer());
     const mime = blob.type.startsWith('image/') ? blob.type : ct.startsWith('image/') ? ct : 'image/png';
-    const typed = blob.type === mime ? blob : new Blob([blob], { type: mime });
+    const typed = new Blob([rawBytes], { type: mime });
     const src = await blobToDataUrl(typed);
     try {
       const { img, width, height } = await loadImage(src);
-      if (!avatarFingerprint || avatarFingerprint.length !== 8) return { status: 'unverified-cors', src };
-      const { distance, actual } = dhashMatch(computeBothDHashes(img, width, height), avatarFingerprint);
-      const actualHex = bytesToHex(actual);
-      return distance <= DHASH_MAX_DISTANCE
-        ? { status: 'verified', src, distance, actualHex, expectedHex: fpHex }
-        : { status: 'mismatch', distance, actualHex, expectedHex: fpHex };
+      if (!fpHex && !hashHex) return { status: 'unverified-cors', src };
+      return checkHashes(src, rawBytes, img, width, height);
     } catch {
       return { status: 'error', reason: 'image could not be decoded' };
     }
