@@ -199,7 +199,9 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   // the step before it (sign in, accept the naming, or claim), next to where the description goes
   const loc = useLocation();
   const navigate = useNavigate();
-  const { session } = useForum();
+  const { session, moderation } = useForum();
+  const descriptionLoading = ownerId ? !post.current || !moderation.ready : !settled && !own.error;
+  const hasDescription = post.current && post.state?.post && post.state.body !== null;
   const describe = loc.hash === '#describe';
   const isOwner = !!session && !!ownerId && session.identityId === ownerId;
   // only once ownership is known and someone is signed in: during the read even the real owner looks like "not the owner", and a
@@ -331,7 +333,12 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                 />
               </ErrorBoundary>
             )}
-            {!(post.state?.post && post.state.body !== null) && (
+            {descriptionLoading && (
+              <p className="muted" role="status">
+                <span className="spinner" aria-hidden="true" /> Loading description…
+              </p>
+            )}
+            {!hasDescription && (host || !descriptionLoading) && (
               <p className="muted" data-testid="about-none">
                 {host ? (
                   <>
@@ -348,8 +355,6 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
                 ) : (collateralSettled(trust.collateral.verdict) && !own.loading && !own.error && !ownerId) || (post.current && post.state && !post.state.post && !post.state.error) ? (
                   'The owner set no description.'
                 ) : (
-                  // still reading who owns it (only a final collateral check rules out a method-3 owner) or their description, or a read failed
-                  // (said above): the line keeps its place
                   '\u00a0'
                 )}
               </p>

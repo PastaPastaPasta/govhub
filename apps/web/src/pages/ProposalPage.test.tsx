@@ -22,6 +22,7 @@ const hold = vi.hoisted(() => ({
   collateral: { verdict: null } as unknown,
   own: { verdict: null, loading: false, error: null } as unknown,
   post: { state: null, current: false } as unknown,
+  moderationReady: true,
 }));
 vi.mock('../app/context.tsx', () => ({
   useApp: () => ({
@@ -31,7 +32,7 @@ vi.mock('../app/context.tsx', () => ({
     checks: { state: () => ({ status: 'passed' }) },
   }),
 }));
-vi.mock('../app/forum.tsx', () => ({ useForum: () => ({ session: null }) }));
+vi.mock('../app/forum.tsx', () => ({ useForum: () => ({ session: null, moderation: { ready: hold.moderationReady } }) }));
 vi.mock('../voting/KeyringContext.tsx', () => ({ useKeyring: () => ({ status: hold.keyring }) }));
 vi.mock('../ui/Discussion.tsx', () => ({ Discussion: () => null }));
 vi.mock('../ui/ReadError.tsx', () => ({ ReadError: () => null }));
@@ -181,19 +182,22 @@ describe('ProposalView for a proposal that starts paying at a later superblock',
 describe('About this proposal without a description posted here', () => {
   const OWNED = { verdict: { owner: { identityId: 'Owner1' } }, loading: false, error: null };
   const CHECKED = { verdict: { ok: true, steps: [], inputKeys: [] } };
-  const about = async (url: string, o: { contentOk?: boolean; collateral?: unknown; own?: unknown; post?: unknown } = {}) => {
+  const about = async (url: string, o: { contentOk?: boolean; collateral?: unknown; own?: unknown; post?: unknown; moderationReady?: boolean } = {}) => {
     hold.contentOk = o.contentOk ?? true;
     hold.collateral = o.collateral ?? CHECKED;
     hold.own = o.own ?? { verdict: null, loading: false, error: null };
     hold.post = o.post ?? { state: null, current: false };
+    hold.moderationReady = o.moderationReady ?? true;
     try {
       const { el } = await view(proposal({ url, startEpoch: NOW - 40 * DAY, endEpoch: NOW + 50 * DAY }), { estTime: NOW + 5 * DAY, report: null });
-      return { text: el.querySelector('[data-testid="about-none"]')?.textContent ?? null, el };
+      const status = el.querySelector('.p-about [role="status"]')?.textContent?.trim() ?? null;
+      return { text: el.querySelector('[data-testid="about-none"]')?.textContent ?? null, status, el };
     } finally {
       hold.contentOk = false;
       hold.collateral = { verdict: null };
       hold.own = { verdict: null, loading: false, error: null };
       hold.post = { state: null, current: false };
+      hold.moderationReady = true;
     }
   };
   const SELF = 'https://gov.dashhq.org/p/3se3Awm1ZUtig5zP9gxaS599HqkPuFHw7vBMVE3JbR3L/1-DSHSTL-FieldSales_EfficiencyEngine';
@@ -229,20 +233,38 @@ describe('About this proposal without a description posted here', () => {
     expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null }, current: true } })).text).toBe('The owner set no description.');
   });
 
-  it('claims nothing while the owner or their description is still being read, or when the read failed', async () => {
-    const blank = '\u00a0';
-    expect((await about(SELF, { own: { verdict: null, loading: true, error: null } })).text).toBe(blank);
-    // no owner found yet, but the collateral check (which can reveal one) hasn't finished
-    expect((await about(SELF, { collateral: { verdict: null } })).text).toBe(blank);
-    // a failed collateral check can't rule out a method-3 owner either
-    expect((await about(SELF, { collateral: { verdict: null, error: 'boom' } })).text).toBe(blank);
-    // nor one whose transaction couldn't be fetched, or that nodes disagree about
-    expect((await about(SELF, { collateral: { verdict: { ok: false, inconclusive: true, steps: [] } } })).text).toBe(blank);
-    expect((await about(SELF, { collateral: { verdict: { ok: false, steps: [{ id: 'crosscheck', status: 'fail' }] } } })).text).toBe(blank);
-    expect((await about(SELF, { own: { verdict: null, loading: false, error: 'offline' } })).text).toBe(blank);
-    expect((await about(SELF, { own: OWNED, post: { state: null, current: false } })).text).toBe(blank);
-    expect((await about(SELF, { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } })).text).toBe(blank);
-    expect((await about(SELF, { own: OWNED, post: { state: { post: {}, body: null, error: 'could not be decoded' }, current: true } })).text).toBe(blank);
+  it('shows loading until ownership, the current post and moderation are ready', async () => {
+    const post = { state: { post: {}, body: 'Our plan' }, current: true };
+    for (const pending of [
+      { own: { verdict: null, loading: true, error: null } },
+      { collateral: { verdict: null } },
+      { own: OWNED },
+      { own: OWNED, post: { ...post, current: false } },
+      { own: OWNED, post, moderationReady: false },
+    ]) {
+      const { status, text } = await about(SELF, pending);
+      expect(status).toBe('Loading description…');
+      expect(text).toBeNull();
+    }
+    expect((await about(SELF, { own: OWNED, post, collateral: { verdict: null } })).status).toBeNull();
+    const outside = await about(OUTSIDE, { own: OWNED });
+    expect(outside.status).toBe('Loading description…');
+    expect(outside.text).toContain('www.dashcentral.org');
+  });
+
+  it('shows neither loading nor an empty description after a failed or inconclusive read', async () => {
+    for (const failed of [
+      { collateral: { verdict: null, error: 'boom' } },
+      { collateral: { verdict: { ok: false, inconclusive: true, steps: [] } } },
+      { collateral: { verdict: { ok: false, steps: [{ id: 'crosscheck', status: 'fail' }] } } },
+      { own: { verdict: null, loading: false, error: 'offline' }, collateral: { verdict: null } },
+      { own: OWNED, post: { state: { post: null, body: null, error: 'timeout' }, current: true } },
+      { own: OWNED, post: { state: { post: {}, body: null, error: 'could not be decoded' }, current: true } },
+    ]) {
+      const { status, text } = await about(SELF, failed);
+      expect(status).toBeNull();
+      expect(text).toBe('\u00a0');
+    }
   });
 
   it('a link that is no web address says so', async () => {
