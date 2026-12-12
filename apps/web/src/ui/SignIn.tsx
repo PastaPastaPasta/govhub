@@ -244,6 +244,7 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
   const verifiedExisting = useVerifiedAvatar(
     draftAvatar && !draftAvatar.fresh ? draftAvatar.avatarUrl : undefined,
     draftAvatar && !draftAvatar.fresh ? draftAvatar.avatarFingerprint : undefined,
+    draftAvatar && !draftAvatar.fresh ? draftAvatar.avatarHash : undefined,
   );
 
   if (!session) return null;
@@ -493,8 +494,22 @@ function SessionPanel({ onDone, onSaved }: { onDone(): void; onSaved(profile: Pr
             )}
           </p>
           <p className="small avatar-verify-line avatar-verify-ok" data-testid="avatar-dhash">
-            ✓ Semantic hash verified · dHash <code className="mono-ish">{verifiedExisting.actualHex}</code>{' '}
-            <span className="muted">(distance {verifiedExisting.distance}/64)</span>
+            {verifiedExisting.via === 'sha256' ? (
+              <>
+                ✓ Verified by SHA-256
+                {fpHex ? (
+                  <>
+                    {' '}
+                    · dHash <code className="mono-ish">{fpHex}</code>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <>
+                ✓ Semantic hash verified · dHash <code className="mono-ish">{verifiedExisting.actualHex}</code>{' '}
+                <span className="muted">(distance {verifiedExisting.distance}/64)</span>
+              </>
+            )}
           </p>
         </>
       );

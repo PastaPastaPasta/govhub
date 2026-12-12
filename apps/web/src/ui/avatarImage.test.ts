@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sha256 } from '@noble/hashes/sha2.js';
 import {
   AVATAR_MAX_CHARS,
   bytesToHex,
+  clearAvatarVerifyCache,
+  dataUrlToBytes,
   dhashFromRgba,
   dhashMatch,
   hammingDistance,
   importAvatarUrl,
   isAvatarDataUri,
   isExternalAvatarUrl,
+  resolveAvatarFetchUrl,
   stripPngMetadata,
   stripWebpMetadata,
+  verifyProfileAvatar,
 } from './avatarImage.ts';
 
 function chunk4(fourcc: string, data: Uint8Array): Uint8Array {
@@ -44,6 +49,8 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
 }
 
 afterEach(() => {
+  clearAvatarVerifyCache();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -82,11 +89,154 @@ describe('dHash semantic hashing and Hamming distance', () => {
     expect(hammingDistance(hCocoa, hCocoa)).toBe(0);
   });
 
-  it('picks the closer distance between CocoaImageDHash (mobile) and DET variants', () => {
+  it('picks the closer distance between CocoaImageDHash (iOS/govhub, Android unsmoothed) and DET variants', () => {
     const cocoa = new Uint8Array([0xff, 0, 0, 0, 0, 0, 0, 0]);
+    const cocoaAndroid = new Uint8Array([0x0f, 0, 0, 0, 0, 0, 0, 0]);
     const det = new Uint8Array([0xfe, 0, 0, 0, 0, 0, 0, 0]);
-    const expected = new Uint8Array([0xfe, 0, 0, 0, 0, 0, 0, 0]);
-    expect(dhashMatch({ cocoa, det }, expected)).toEqual({ distance: 0, actual: det });
+    expect(dhashMatch({ cocoa, det }, new Uint8Array([0xfe, 0, 0, 0, 0, 0, 0, 0]))).toEqual({ distance: 0, actual: det });
+    expect(dhashMatch({ cocoa, cocoaAndroid, det }, new Uint8Array([0x0f, 0, 0, 0, 0, 0, 0, 0]))).toEqual({ distance: 0, actual: cocoaAndroid });
+  });
+});
+
+describe('verifyProfileAvatar SHA-256 and cross-client dHash verification', () => {
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  function stubBrowserDecode(pixelFor: (w: number, h: number, smooth: boolean) => Uint8ClampedArray) {
+    class MockImage {
+      naturalWidth = 900;
+      naturalHeight = 900;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    class MockFileReader {
+      result: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL(blob: Blob) {
+        void blob.arrayBuffer().then((buf) => {
+          this.result = `data:${blob.type || 'image/png'};base64,${Buffer.from(buf).toString('base64')}`;
+          this.onload?.();
+        });
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+    vi.stubGlobal('FileReader', MockFileReader);
+    vi.stubGlobal('document', {
+      createElement: () => {
+        let smooth = true;
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            get imageSmoothingEnabled() {
+              return smooth;
+            },
+            set imageSmoothingEnabled(v: boolean) {
+              smooth = v;
+            },
+            imageSmoothingQuality: 'high',
+            drawImage: () => {},
+            getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: pixelFor(w, h, smooth) }),
+          }),
+        };
+        return canvas;
+      },
+    });
+  }
+
+  function gradientRgba(w: number, h: number, decreasing: boolean): Uint8ClampedArray {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const v = decreasing ? 250 - x * 25 : x * 25;
+        const i = (y * w + x) * 4;
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 255;
+      }
+    }
+    return data;
+  }
+
+  it('verifies an external avatar via exact SHA-256 avatarHash even when smoothed dHash diverges', async () => {
+    const raw = dataUrlToBytes(tinyPng);
+    const expectedHash = sha256(raw);
+    const mismatchedFp = new Uint8Array(8).fill(0xff); // all 1s
+    stubBrowserDecode((w, h) => gradientRgba(w, h, false)); // all 0s -> distance 64 on every dHash
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(Buffer.from(raw), { status: 200, headers: { 'content-type': 'image/png' } })),
+    );
+
+    const res = await verifyProfileAvatar('https://example.org/doge.jpg', mismatchedFp, expectedHash);
+    expect(res.status).toBe('verified');
+    if (res.status === 'verified') {
+      expect(res.via).toBe('sha256');
+      expect(res.distance).toBe(0);
+    }
+  });
+
+  it('verifies an inline data: avatar via exact SHA-256 avatarHash even when dHash differs', async () => {
+    const expectedHash = sha256(dataUrlToBytes(tinyPng));
+    const mismatchedFp = new Uint8Array(8).fill(0xff);
+    stubBrowserDecode((w, h) => gradientRgba(w, h, false));
+
+    const res = await verifyProfileAvatar(tinyPng, mismatchedFp, expectedHash);
+    expect(res.status).toBe('verified');
+    if (res.status === 'verified') {
+      expect(res.via).toBe('sha256');
+      expect(res.distance).toBe(0);
+    }
+  });
+
+  it('falls through to Android unsmoothed 9x9 dHash when SHA-256 differs (re-encoded image), and rejects true mismatches', async () => {
+    const raw = dataUrlToBytes(tinyPng);
+    const wrongHash = new Uint8Array(32).fill(7);
+    const androidFp = new Uint8Array(8).fill(0xff); // matches unsmoothed decreasing gradient
+    // Smoothed canvas returns increasing (all 0s -> dist 64); unsmoothed canvas returns decreasing (all 1s -> dist 0)
+    stubBrowserDecode((w, h, smooth) => gradientRgba(w, h, !smooth));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => Promise.resolve(new Response(Buffer.from(raw), { status: 200, headers: { 'content-type': 'image/png' } }))),
+    );
+
+    const ok = await verifyProfileAvatar('https://example.org/reencoded-android.jpg', androidFp, wrongHash);
+    expect(ok.status).toBe('verified');
+    if (ok.status === 'verified') {
+      expect(ok.via).toBe('dhash');
+      expect(ok.distance).toBe(0);
+    }
+
+    const badFp = new Uint8Array([0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55]); // dist 32 from both 0x00 and 0xff
+    const bad = await verifyProfileAvatar('https://example.org/swapped.jpg', badFp, wrongHash);
+    expect(bad.status).toBe('mismatch');
+  });
+
+  it('rewrites Google Drive DashPay avatar URLs to lh3.googleusercontent.com/d/<id> and verifies them', async () => {
+    const id = '1ShduHKTh2WCst38ntETQLWp5L1R8k55C';
+    const expected = `https://lh3.googleusercontent.com/d/${id}`;
+    expect(resolveAvatarFetchUrl(`https://drive.usercontent.google.com/download?export=view&id=${id}`)).toBe(expected);
+    expect(resolveAvatarFetchUrl(`https://drive.usercontent.google.com/download?export=view&id=${id}&dashpay-profile-pic-zoom=0,0,1,1`)).toBe(expected);
+    expect(resolveAvatarFetchUrl(`https://drive.google.com/uc?export=view&id=${id}`)).toBe(expected);
+    expect(resolveAvatarFetchUrl(`https://drive.google.com/file/d/${id}/view?usp=sharing`)).toBe(expected);
+    expect(resolveAvatarFetchUrl(`https://drive.google.com/open?id=${id}`)).toBe(expected);
+    expect(resolveAvatarFetchUrl('https://i.imgur.com/ZM37UNZ.jpeg')).toBe('https://i.imgur.com/ZM37UNZ.jpeg');
+    expect(resolveAvatarFetchUrl('https://drive.google.com/file/d/short/view')).toBe('https://drive.google.com/file/d/short/view');
+    expect(resolveAvatarFetchUrl('http://drive.usercontent.google.com/download?id=' + id)).toBe('http://drive.usercontent.google.com/download?id=' + id);
+
+    const raw = dataUrlToBytes(tinyPng);
+    const expectedHash = sha256(raw);
+    stubBrowserDecode((w, h) => gradientRgba(w, h, false));
+    const fetchMock = vi.fn().mockResolvedValue(new Response(Buffer.from(raw), { status: 200, headers: { 'content-type': 'image/png' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await verifyProfileAvatar(`https://drive.usercontent.google.com/download?export=view&id=${id}`, new Uint8Array(8), expectedHash);
+    expect(fetchMock).toHaveBeenCalledWith(expected, expect.objectContaining({ mode: 'cors', credentials: 'omit' }));
+    expect(res.status).toBe('verified');
   });
 });
 

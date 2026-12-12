@@ -30,24 +30,29 @@ export function Identicon({ id, size = 28 }: { id: string; size?: number }) {
   );
 }
 
-/** Verifies a profile's avatar against its DashPay `avatarFingerprint` (dHash semantic hash). */
-export function useVerifiedAvatar(url: string | undefined, fingerprint: Uint8Array | undefined): AvatarVerifyResult | { status: 'loading' } {
+/** Verifies a profile's avatar against its DashPay `avatarHash` (SHA-256) and `avatarFingerprint` (dHash semantic hash). */
+export function useVerifiedAvatar(
+  url: string | undefined,
+  fingerprint: Uint8Array | undefined,
+  hash?: Uint8Array | undefined,
+): AvatarVerifyResult | { status: 'loading' } {
   const fpHex = fingerprint && fingerprint.length === 8 ? bytesToHex(fingerprint) : '';
-  // Legacy inline data: image without a DashPay fingerprint renders synchronously with no flash.
-  const syncInline = !!url && !fpHex && url.startsWith('data:') && isAvatarDataUri(url);
+  const hashHex = hash && hash.length === 32 ? bytesToHex(hash) : '';
+  // Legacy inline data: image without DashPay hashes renders synchronously with no flash.
+  const syncInline = !!url && !fpHex && !hashHex && url.startsWith('data:') && isAvatarDataUri(url);
   const [state, setState] = useState<{ key: string; res: AvatarVerifyResult } | null>(null);
-  const key = `${url ?? ''}|${fpHex}`;
+  const key = `${url ?? ''}|${fpHex}|${hashHex}`;
 
   useEffect(() => {
     if (!url || syncInline) return;
     let live = true;
-    void verifyProfileAvatar(url, fingerprint).then((res) => {
+    void verifyProfileAvatar(url, fingerprint, hash).then((res) => {
       if (live) setState({ key, res });
     });
     return () => {
       live = false;
     };
-  }, [url, fpHex, key, syncInline]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [url, fpHex, hashHex, key, syncInline]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!url) return { status: 'none' };
   if (syncInline) return { status: 'inline', src: url };
@@ -57,7 +62,7 @@ export function useVerifiedAvatar(url: string | undefined, fingerprint: Uint8Arr
 
 export function Avatar({ id, profile, size = 28, previewSrc }: { id: string; profile?: Profile | undefined; size?: number; previewSrc?: string | undefined }) {
   const url = profile?.avatarUrl;
-  const verified = useVerifiedAvatar(previewSrc ? undefined : url, profile?.avatarFingerprint);
+  const verified = useVerifiedAvatar(previewSrc ? undefined : url, profile?.avatarFingerprint, profile?.avatarHash);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   // Freshly imported image preview in Edit Profile (already fetched & dHash-computed).
@@ -81,7 +86,11 @@ export function Avatar({ id, profile, size = 28, previewSrc }: { id: string; pro
         className="avatar-wrap"
         data-avatar-verify="verified"
         data-dhash-distance={String(verified.distance)}
-        title={`Picture verified by DashPay semantic hash (dHash ${verified.actualHex}, distance ${verified.distance}/64)`}
+        title={
+          verified.via === 'sha256'
+            ? 'Picture verified by DashPay SHA-256 hash'
+            : `Picture verified by DashPay semantic hash (dHash ${verified.actualHex}, distance ${verified.distance}/64)`
+        }
       >
         <img className="avatar" src={verified.src} width={size} height={size} alt="" onError={() => setFailedSrc(verified.src)} />
       </span>

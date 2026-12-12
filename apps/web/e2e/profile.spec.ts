@@ -150,12 +150,19 @@ test.describe('DashPay profile & semantic-hash avatar UX', () => {
     await expect(aliceCommentWrap.locator('img.avatar')).toBeVisible();
 
     // 2. Host re-encodes/resizes the same image (different SHA-256, same dHash): still verifies and displays!
-    serveBody = circleResized;
+    serveBody = circleHi;
     await openEditProfile(page);
     await dialog.getByTestId('avatar-url-input').fill('https://avatars.example.test/alice.png?v=resized');
     await dialog.getByTestId('avatar-url-load').click();
     await expect(dialog.getByTestId('avatar-url-input')).toHaveValue('');
     await expect(dialog.getByTestId('avatar-dhash')).toContainText(/Semantic hash \(dHash\) [0-9a-f]{16}/);
+    // Swap server to re-encoded/resized copy before saving so verification sees different SHA-256 bytes, same image
+    serveBody = circleResized;
+    await dialog.getByRole('button', { name: /Save profile|Create profile/ }).click();
+    await expect(dialog.getByText('DashPay profile saved on Platform.')).toBeVisible();
+    await expect(dialog.getByTestId('avatar-dhash')).toContainText(/Semantic hash verified/);
+    await expect(dialog.getByTestId('avatar-preview').locator('.avatar-wrap')).toHaveAttribute('data-avatar-verify', 'verified');
+    await expect(dialog.getByTestId('avatar-preview').locator('img.avatar')).toBeVisible();
 
     // 3. Host blocks CORS -> clear fallback message
     await dialog.getByTestId('avatar-url-input').fill('https://avatars.example.test/blocked.png');
