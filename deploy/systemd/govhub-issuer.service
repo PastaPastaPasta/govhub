@@ -1,0 +1,27 @@
+[Unit]
+Description=govhub masternode badge issuer
+Documentation=https://github.com/PastaPastaPasta/govhub/tree/main/services/issuer
+Requires=govhub-dashd.service
+After=govhub-dashd.service
+ConditionPathExists=/etc/govhub/issuer.env
+
+[Service]
+Type=simple
+User=govhub
+Group=govhub
+EnvironmentFile=/etc/govhub/govhub.env
+EnvironmentFile=/etc/govhub/issuer.env
+WorkingDirectory=/opt/govhub
+ExecStart=/usr/bin/node services/issuer/bin/issuer.mjs run
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/govhub/issuer /etc/govhub/issuer-keys
+ReadOnlyPaths=/opt/govhub
+
+[Install]
+WantedBy=multi-user.target
