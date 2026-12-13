@@ -141,7 +141,7 @@ jobs:
           trap 'rm -rf "$d"' EXIT
           for f in deploy/systemd/govhub-*.service deploy/systemd/govhub.target; do
             b="$(basename "$f")"
-            sed 's|/usr/lib/govhub/dashd-start.sh|/bin/true|' "$f" > "$d/$b"
+            sed -e 's|/usr/lib/govhub/dashd-start.sh|/bin/true|' -e 's|/usr/bin/node|/bin/true|g' "$f" > "$d/$b"
           done
           systemd-analyze verify "$d"/*.service "$d/govhub.target"
 
