@@ -123,8 +123,10 @@ bind the same ports. The native path deliberately has no Docker dependency.
 `scripts/install-systemd.sh` is idempotent. It keeps an existing `/etc/govhub/govhub.env` and
 secret files, so changing the source checkout or rerunning the installer does not overwrite
 operator configuration. Use `--no-start` to stage units and Apache configuration for a maintenance
-window, then run `systemctl daemon-reload`, `systemctl enable --now govhub.target`, and
-`systemctl reload apache2` yourself.
+window. For a fresh activation, run `systemctl daemon-reload`, `systemctl enable --now govhub.target`,
+and `systemctl reload apache2` yourself. When updating an existing deployment, restart the affected
+units after the reload, for example `systemctl restart govhub-dashd govhub-bridge`, and restart
+`govhub-relay` or `govhub-issuer` when those units changed.
 
 ### Native layout
 

@@ -8,12 +8,20 @@ AllowEncodedSlashes NoDecode
 <VirtualHost *:@HTTP_PORT@>
     ServerName @DOMAIN@
 @HTTP_REDIRECT@
+    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
+    Header onsuccess unset Access-Control-Allow-Origin
+    Header onsuccess unset Access-Control-Allow-Methods
+    Header onsuccess unset Access-Control-Allow-Headers
+    Header always unset Access-Control-Allow-Origin
+    Header always unset Access-Control-Allow-Methods
+    Header always unset Access-Control-Allow-Headers
     Header always set Access-Control-Allow-Origin "@CORS_ALLOW_ORIGIN@"
     Header always set Access-Control-Allow-Methods "GET, HEAD, POST, OPTIONS"
     Header always set Access-Control-Allow-Headers "Content-Type, Authorization"
-    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
     RewriteEngine On
     RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|POST|OPTIONS)$
+    RewriteRule ^ - [R=405,L]
+    RewriteCond %{REQUEST_METHOD} ^POST$
     RewriteCond %{REQUEST_URI} !^/v1/quorum-proof$
     RewriteRule ^ - [R=405,L]
     LimitRequestBody 1048576

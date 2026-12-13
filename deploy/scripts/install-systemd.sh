@@ -23,6 +23,7 @@ NO_START=0
 
 die() { echo "error: $*" >&2; exit 1; }
 say() { echo "govhub: $*"; }
+escape_sed() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
 usage() {
   sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# //'
   cat <<'EOF'
@@ -176,7 +177,9 @@ install -m 0755 "$DEPLOY_DIR/systemd/dashd-start.sh" /usr/lib/govhub/dashd-start
 chown root:root /usr/lib/govhub/dashd-start.sh
 
 for unit in govhub.target govhub-dashd.service govhub-bridge.service govhub-relay.service govhub-issuer.service; do
-  cp "$DEPLOY_DIR/systemd/$unit" "/etc/systemd/system/$unit"
+  sed -e "s|@ETC_DIR@|$(escape_sed "$ETC_DIR")|g" \
+      -e "s|@DATA_DIR@|$(escape_sed "$DATA_DIR")|g" \
+      "$DEPLOY_DIR/systemd/$unit" > "/etc/systemd/system/$unit"
 done
 # Unit templates use /usr/bin/node for portability. Replace it with the detected path when Node
 # is installed under /usr/local or an asdf-managed prefix.
@@ -208,7 +211,6 @@ disable_apache_site() {
   if command -v a2dissite >/dev/null 2>&1; then a2dissite "$1" >/dev/null 2>&1 || true; fi
 }
 
-escape_sed() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
 HTTP_REDIRECT=
 if [ -n "$TLS_CERT" ]; then
   [ -r "$TLS_CERT" ] && [ -r "$TLS_KEY" ] || die "TLS certificate and key must be readable"
@@ -225,6 +227,7 @@ sed -e "s|@DOMAIN@|$(escape_sed "$DOMAIN")|g" \
     -e 's|@HTTPS_VHOST@||g' \
     "$DEPLOY_DIR/apache/govhub.conf.template" > "$APACHE_SITE_DIR/govhub.conf"
 if [ -n "$TLS_CERT" ]; then
+  sed -i -e '/^[[:space:]]*ProxyPass[[:space:]]/d' -e '/^[[:space:]]*ProxyPassReverse[[:space:]]/d' "$APACHE_SITE_DIR/govhub.conf"
   cat >> "$APACHE_SITE_DIR/govhub.conf" <<EOF
 
 <IfModule mod_ssl.c>
@@ -233,12 +236,20 @@ if [ -n "$TLS_CERT" ]; then
     SSLEngine on
     SSLCertificateFile $TLS_CERT
     SSLCertificateKeyFile $TLS_KEY
+    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
+    Header onsuccess unset Access-Control-Allow-Origin
+    Header onsuccess unset Access-Control-Allow-Methods
+    Header onsuccess unset Access-Control-Allow-Headers
+    Header always unset Access-Control-Allow-Origin
+    Header always unset Access-Control-Allow-Methods
+    Header always unset Access-Control-Allow-Headers
     Header always set Access-Control-Allow-Origin "*"
     Header always set Access-Control-Allow-Methods "GET, HEAD, POST, OPTIONS"
     Header always set Access-Control-Allow-Headers "Content-Type, Authorization"
-    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
     RewriteEngine On
     RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|POST|OPTIONS)$
+    RewriteRule ^ - [R=405,L]
+    RewriteCond %{REQUEST_METHOD} ^POST$
     RewriteCond %{REQUEST_URI} !^/v1/quorum-proof$
     RewriteRule ^ - [R=405,L]
     LimitRequestBody 1048576
@@ -262,10 +273,16 @@ write_aux_vhost() {
 <VirtualHost *:$HTTP_PORT>
     ServerName $domain
     $(if [ -n "$TLS_CERT" ]; then printf 'Redirect permanent / https://%s/\n' "$domain"; fi)
+    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
+    Header onsuccess unset Access-Control-Allow-Origin
+    Header onsuccess unset Access-Control-Allow-Methods
+    Header onsuccess unset Access-Control-Allow-Headers
+    Header always unset Access-Control-Allow-Origin
+    Header always unset Access-Control-Allow-Methods
+    Header always unset Access-Control-Allow-Headers
     Header always set Access-Control-Allow-Origin "*"
     Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS"
     Header always set Access-Control-Allow-Headers "Content-Type, Authorization"
-    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
     ProxyPass / http://127.0.0.1:$port/ retry=0 timeout=60
     ProxyPassReverse / http://127.0.0.1:$port/
     LimitRequestBody 1048576
@@ -274,6 +291,9 @@ write_aux_vhost() {
 </VirtualHost>
 EOF
   if [ -n "$TLS_CERT" ]; then
+    sed -i -e '/^[[:space:]]*ProxyPass[[:space:]]/d' -e '/^[[:space:]]*ProxyPassReverse[[:space:]]/d' "$file"
+  fi
+  if [ -n "$TLS_CERT" ]; then
     cat >> "$file" <<EOF
 <IfModule mod_ssl.c>
 <VirtualHost *:$HTTPS_PORT>
@@ -281,10 +301,16 @@ EOF
     SSLEngine on
     SSLCertificateFile $TLS_CERT
     SSLCertificateKeyFile $TLS_KEY
+    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
+    Header onsuccess unset Access-Control-Allow-Origin
+    Header onsuccess unset Access-Control-Allow-Methods
+    Header onsuccess unset Access-Control-Allow-Headers
+    Header always unset Access-Control-Allow-Origin
+    Header always unset Access-Control-Allow-Methods
+    Header always unset Access-Control-Allow-Headers
     Header always set Access-Control-Allow-Origin "*"
     Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS"
     Header always set Access-Control-Allow-Headers "Content-Type, Authorization"
-    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
     ProxyPass / http://127.0.0.1:$port/ retry=0 timeout=60
     ProxyPassReverse / http://127.0.0.1:$port/
     LimitRequestBody 1048576

@@ -8,7 +8,7 @@ After=govhub-dashd.service
 Type=simple
 User=govhub
 Group=govhub
-EnvironmentFile=/etc/govhub/govhub.env
+EnvironmentFile=@ETC_DIR@/govhub.env
 WorkingDirectory=/opt/govhub
 ExecStart=/usr/bin/node services/bridge/bin/bridge.mjs run
 Restart=on-failure
@@ -18,7 +18,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/var/lib/govhub/bridge
+ReadWritePaths=@DATA_DIR@/bridge
 ReadOnlyPaths=/opt/govhub
 
 [Install]
