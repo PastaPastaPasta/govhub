@@ -3,14 +3,14 @@ Description=govhub vote relay
 Documentation=https://github.com/PastaPastaPasta/govhub/tree/main/services/relay
 Requires=govhub-dashd.service
 After=govhub-dashd.service
-ConditionPathExists=/etc/govhub/relay.env
+ConditionPathExists=@ETC_DIR@/relay.env
 
 [Service]
 Type=simple
 User=govhub
 Group=govhub
-EnvironmentFile=/etc/govhub/govhub.env
-EnvironmentFile=/etc/govhub/relay.env
+EnvironmentFile=@ETC_DIR@/govhub.env
+EnvironmentFile=@ETC_DIR@/relay.env
 WorkingDirectory=/opt/govhub
 ExecStart=/usr/bin/node services/relay/bin/relay.mjs run
 Restart=on-failure
@@ -20,7 +20,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/var/lib/govhub/relay
+ReadWritePaths=@DATA_DIR@/relay
 ReadOnlyPaths=/opt/govhub
 
 [Install]

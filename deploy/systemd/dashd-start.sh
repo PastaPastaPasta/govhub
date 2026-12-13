@@ -8,6 +8,7 @@ DATA_DIR=${DASHD_DATA_DIR:?DASHD_DATA_DIR is required}
 TEMPLATE=${DASHD_CONFIG_TEMPLATE:?DASHD_CONFIG_TEMPLATE is required}
 PASSWORD_FILE=${RPC_PASSWORD_FILE:?RPC_PASSWORD_FILE is required}
 DASHD_BIN=${DASHD_BIN:-dashd}
+RPC_USER=${CORE_RPC_USER:-govhub}
 CONF="$DATA_DIR/dash.conf"
 
 umask 077
@@ -35,7 +36,7 @@ sed 's/tcp:\/\/0\.0\.0\.0:29998/tcp:\/\/127.0.0.1:29998/g' "$TEMPLATE" > "$CONF"
   esac
   echo 'rpcport=9998'
   echo 'rpcbind=127.0.0.1'
-  echo "rpcuser=${RPC_USER:-govhub}"
+  echo "rpcuser=$RPC_USER"
   echo "rpcpassword=$RPC_PASSWORD"
   echo "rpcallowip=${RPC_ALLOW_CIDR:-127.0.0.1}"
   echo "dbcache=${DASHD_DBCACHE_MB:-1024}"

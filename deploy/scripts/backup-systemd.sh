@@ -15,7 +15,7 @@ set -a
 set +a
 SOURCE_DIR=${GOVHUB_SOURCE_DIR:?GOVHUB_SOURCE_DIR is missing from $ENV_FILE}
 DB_PATH=${DB_PATH:?DB_PATH is missing from $ENV_FILE}
-install -d -m 0700 "$BACKUP_DIR"
+install -d -o govhub -g govhub -m 0700 "$BACKUP_DIR"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 out="$BACKUP_DIR/bridge-$stamp.sqlite"
 runuser -u govhub -- env "$@" node "$SOURCE_DIR/services/bridge/bin/bridge.mjs" backup "$out"
