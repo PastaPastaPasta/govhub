@@ -16,7 +16,7 @@ The hands-on guide is [`deploy/README.md`](../deploy/README.md).
 
 | Server | What it does | What you need | Costs DASH? |
 |---|---|---|---|
-| **Bridge, archive only** | Serves proposals, signed votes, the masternode list and chain proofs from your own Dash Core node | Dash Core v24 with `txindex`, Docker, about 150 GB of SSD and 4–8 GB of RAM for mainnet | No |
+| **Bridge, archive only** | Serves proposals, signed votes, the masternode list and chain proofs from your own Dash Core node | Dash Core v24 with `txindex`, Node.js 22.18+, Apache and systemd, about 150 GB of SSD and 4–8 GB of RAM for mainnet | No |
 | **Bridge, publishing** | All of the above, and it writes proposals and vote counts to Dash Platform, under your own contract | As above, plus a Platform identity | About 0.27 DASH to register the contract, then about 0.5 DASH a year |
 | **Relay** | Sends masternode votes and new proposals to the Dash network, at once or spread out over time | Dash Core with `txindex` (it can share the bridge's node) | No |
 | **Badge issuer** | Signs the tokens behind "MN · vouched by …" badges | Dash Core, a Platform identity, and an offline machine for its signing keys | A little, for publishing its keys and monthly reports |
@@ -155,13 +155,12 @@ means a different keyring, and existing passkeys won't open it.
 ## Setting up
 
 Start with an archive-only bridge: it keeps a copy of governance data and serves it, but doesn't publish anything to
-Platform. It needs no Platform identity and costs nothing beyond the machine:
+Platform. It needs no Platform identity and costs nothing beyond the machine. The native Linux path does not require Docker:
 
 ```sh
 git clone https://github.com/PastaPastaPasta/govhub.git
 cd govhub/deploy
-scripts/init.sh --network mainnet
-docker compose up -d --build
+sudo scripts/install-systemd.sh --network mainnet --domain gov.example.org
 ```
 
 Then, in [`deploy/README.md`](../deploy/README.md):
@@ -171,7 +170,7 @@ Then, in [`deploy/README.md`](../deploy/README.md):
 | Check hardware, disk and how long the first sync takes | Section 3 |
 | Fill the archive with the votes Dash Core already has | Section 7, "Governance resync" |
 | Start from a copy of another node's data instead of a full sync | Section 4 |
-| Put it on the internet (Cloudflare Tunnel, or Caddy with your own certificate) | Section 11 |
+| Put it on the internet (Cloudflare Tunnel, or Apache with your own certificate) | Section 11 |
 | Publish to Platform under your own contract | Section 5 |
 | Run a relay | Section 11.4, and [`services/relay/README.md`](../services/relay/README.md) |
 | Run a badge issuer | Section 11.5, and [`services/issuer/README.md`](../services/issuer/README.md) |

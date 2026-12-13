@@ -1,0 +1,26 @@
+[Unit]
+Description=Dash Core for govhub
+Documentation=https://docs.dash.org/
+After=network-online.target
+Wants=network-online.target
+Before=govhub-bridge.service govhub-relay.service govhub-issuer.service
+
+[Service]
+Type=simple
+User=govhub
+Group=govhub
+EnvironmentFile=/etc/govhub/govhub.env
+ExecStart=/usr/lib/govhub/dashd-start.sh
+KillSignal=SIGINT
+TimeoutStopSec=180s
+Restart=on-failure
+RestartSec=10s
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/govhub/dashd
+
+[Install]
+WantedBy=govhub.target
