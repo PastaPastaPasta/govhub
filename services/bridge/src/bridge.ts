@@ -47,6 +47,7 @@ export class Bridge {
   private tipTimeHash = '';
   private tipWasStale = false;
   private tipTimer: ReturnType<typeof setInterval> | null = null;
+  private sampling = false;
   govInfo: GovernanceInfo | null = null;
   nextBudgetDuffs = 0;
   lastRun: TallyRun | null = null;
@@ -128,6 +129,8 @@ export class Bridge {
    * tip block's time when the tip changed, and logs when the tip turns stale or fresh again. A failed read keeps the last time.
    */
   async sampleTip(): Promise<void> {
+    if (this.sampling) return;
+    this.sampling = true;
     try {
       const hash = await this.rpc.getBlockHash(await this.rpc.getBlockCount());
       if (hash !== this.tipTimeHash) {
@@ -136,6 +139,8 @@ export class Bridge {
       }
     } catch {
       /* Core unreachable or warming up: the last tip time keeps ageing */
+    } finally {
+      this.sampling = false;
     }
     const { tipAgeS, tipStale } = tipHealth(this.core.tipTime, nowS(), this.cfg.core.staleTipSec);
     if (tipStale !== this.tipWasStale) {

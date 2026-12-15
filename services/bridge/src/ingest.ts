@@ -286,8 +286,11 @@ export class Ingestor {
     const h = await this.rpc.getBlockCount();
     if (h > this.height || (h === this.height && !this.tipHash)) {
       const hash = await this.rpc.getBlockHash(h);
-      this.height = h;
-      this.tipHash = hash;
+      // ZMQ may have announced a newer block meanwhile
+      if (h > this.height || (h === this.height && !this.tipHash)) {
+        this.height = h;
+        this.tipHash = hash;
+      }
     }
     return this.height;
   }
