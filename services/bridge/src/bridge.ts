@@ -134,7 +134,7 @@ export class Bridge {
     }
     const { tipAgeS, tipStale } = tipHealth(this.core.tipTime, nowS(), this.cfg.core.staleTipSec);
     if (tipStale !== this.tipWasStale) {
-      if (tipStale) log.error('Core tip is stale: Core stopped following the chain (check its debug.log for rejected blocks)', { height: this.ingest.height, tipAgeS });
+      if (tipStale) log.error('Core tip is stale: no new block within CORE_STALE_TIP_S (Core unreachable, catching up, or rejecting the chain: see getchaintips)', { height: this.ingest.height, tipAgeS });
       else log.info('Core tip is fresh again', { height: this.ingest.height, tipAgeS });
       this.tipWasStale = tipStale;
     }

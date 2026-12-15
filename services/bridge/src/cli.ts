@@ -42,7 +42,7 @@ async function main(): Promise<number> {
       if (!r.ok) return 1;
       const s = (await r.json()) as { core?: { tipStale?: boolean; tipAgeS?: number | null } };
       if (s.core?.tipStale) {
-        console.error(`Core tip is ${s.core.tipAgeS}s old: Core stopped following the chain`);
+        console.error(`Core tip is ${s.core.tipAgeS}s old`);
         return 1;
       }
       return 0;
