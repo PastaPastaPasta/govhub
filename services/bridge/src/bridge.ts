@@ -11,6 +11,7 @@ import { Publisher, type CycleValues, type PublishSummary } from './publish/publ
 import { coreCurrentFundingVotes, compareWithCore, computeAll, RetiredVoteSets, storeTally, type CoreComparison, type TallyRun } from './tally.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const TIP_SAMPLE_MS = 60_000;
 
 export interface CoreState {
   reachable: boolean;
@@ -19,6 +20,18 @@ export interface CoreState {
   governanceSynced: boolean;
   txindexSynced: boolean | null;
   version: string | null;
+  /** time of Core's tip block (unix s), null until read */
+  tipTime: number | null;
+}
+
+/**
+ * How old Core's tip is. A node that rejects the network's blocks (an outdated release after a fork) still answers RPC and
+ * reports itself synced, so the tip's age is the only sign that it stopped following the chain.
+ */
+export function tipHealth(tipTime: number | null, now: number, staleTipSec: number): { tipAgeS: number | null; tipStale: boolean } {
+  if (tipTime === null) return { tipAgeS: null, tipStale: false };
+  const tipAgeS = Math.max(0, now - tipTime);
+  return { tipAgeS, tipStale: staleTipSec > 0 && tipAgeS > staleTipSec };
 }
 
 export class Bridge {
@@ -30,7 +43,11 @@ export class Bridge {
   platform: PlatformClient | null = null;
   publisher: Publisher | null = null;
   readonly startedAt = nowS();
-  core: CoreState = { reachable: false, lastError: null, blockchainSynced: false, governanceSynced: false, txindexSynced: null, version: null };
+  core: CoreState = { reachable: false, lastError: null, blockchainSynced: false, governanceSynced: false, txindexSynced: null, version: null, tipTime: null };
+  private tipTimeHash = '';
+  private tipWasStale = false;
+  private tipTimer: ReturnType<typeof setInterval> | null = null;
+  private sampling = false;
   govInfo: GovernanceInfo | null = null;
   nextBudgetDuffs = 0;
   lastRun: TallyRun | null = null;
@@ -105,6 +122,40 @@ export class Bridge {
       this.core.lastError = errText(e);
       return false;
     }
+  }
+
+  /**
+   * Samples Core's tip on its own (not through the block path, which waits for a synced Core and a ready publisher): reads the
+   * tip block's time when the tip changed, and logs when the tip turns stale or fresh again. A failed read keeps the last time.
+   */
+  async sampleTip(): Promise<void> {
+    if (this.sampling) return;
+    this.sampling = true;
+    try {
+      const hash = await this.rpc.getBlockHash(await this.rpc.getBlockCount());
+      if (hash !== this.tipTimeHash) {
+        this.core.tipTime = (await this.rpc.getBlockHeader(hash)).time;
+        this.tipTimeHash = hash;
+      }
+    } catch {
+      /* Core unreachable or warming up: the last tip time keeps ageing */
+    } finally {
+      this.sampling = false;
+    }
+    const { tipAgeS, tipStale } = tipHealth(this.core.tipTime, nowS(), this.cfg.core.staleTipSec);
+    if (tipStale !== this.tipWasStale) {
+      if (tipStale) log.error('Core tip is stale: no new block within CORE_STALE_TIP_S (Core unreachable, catching up, or rejecting the chain: see getchaintips)', { tipAgeS });
+      else log.info('Core tip is fresh again', { tipAgeS });
+      this.tipWasStale = tipStale;
+    }
+  }
+
+  /** Samples the tip now and every TIP_SAMPLE_MS until stop(). */
+  watchTip(): void {
+    if (this.tipTimer) return;
+    void this.sampleTip();
+    this.tipTimer = setInterval(() => void this.sampleTip(), TIP_SAMPLE_MS);
+    this.tipTimer.unref?.();
   }
 
   /** Waits (with capped exponential backoff) until Core answers and its chain is synced. */
@@ -307,6 +358,7 @@ export class Bridge {
   /** Long-running loop. Never throws; Core outages are retried with backoff. */
   async run(): Promise<void> {
     this.startZmq();
+    if (this.cfg.core.staleTipSec > 0) this.watchTip();
     if (this.cfg.publish.enabled) {
       for (let delay = 5000; !this.stopping; delay = Math.min(delay * 2, 300_000)) {
         try {
@@ -349,6 +401,8 @@ export class Bridge {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    if (this.tipTimer) clearInterval(this.tipTimer);
+    this.tipTimer = null;
     if (this.voteTimer) clearTimeout(this.voteTimer);
     this.voteTimer = null;
     await this.zmq?.stop();
