@@ -284,9 +284,10 @@ export class Ingestor {
 
   async refreshHeight(): Promise<number> {
     const h = await this.rpc.getBlockCount();
-    if (h > this.height) {
+    if (h > this.height || (h === this.height && !this.tipHash)) {
+      const hash = await this.rpc.getBlockHash(h);
       this.height = h;
-      this.tipHash = await this.rpc.getBlockHash(h);
+      this.tipHash = hash;
     }
     return this.height;
   }

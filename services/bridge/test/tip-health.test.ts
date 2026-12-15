@@ -25,14 +25,20 @@ describe('tipHealth', () => {
 });
 
 describe('Core tip in /v1/status', () => {
-  it('reads the tip block time once per tip and reports its age and staleness', async () => {
+  it('samples the tip on its own, reads each tip header once, and keeps ageing the last tip while Core is unreachable', async () => {
     const b = await fixtureBridge();
     const headers: string[] = [];
-    let tipTime = nowS() - 26 * 3600;
+    let tip = { hash: 'aa'.repeat(32), time: nowS() - 26 * 3600 };
+    let up = true;
     (b as { rpc: CoreRpc }).rpc = {
+      getBlockCount: async () => {
+        if (!up) throw new Error('fetch failed');
+        return 1;
+      },
+      getBlockHash: async () => tip.hash,
       getBlockHeader: async (hash: string) => {
         headers.push(hash);
-        return { hash, height: 1, time: tipTime, mediantime: tipTime, confirmations: 1 };
+        return { hash, height: 1, time: tip.time, mediantime: tip.time, confirmations: 1 };
       },
     } as unknown as CoreRpc;
     const app = createApi(b);
@@ -40,17 +46,41 @@ describe('Core tip in /v1/status', () => {
 
     expect(await status()).toMatchObject({ tipTime: null, tipAgeS: null, tipStale: false });
 
-    b.ingest.tipHash = 'aa'.repeat(32);
-    await b.checkTip();
-    await b.checkTip();
+    await b.sampleTip();
+    await b.sampleTip();
     expect(headers).toEqual(['aa'.repeat(32)]);
     const stale = await status();
     expect(stale.tipStale).toBe(true);
     expect(stale.tipAgeS).toBeGreaterThanOrEqual(26 * 3600);
 
-    tipTime = nowS() - 60;
-    b.ingest.tipHash = 'bb'.repeat(32);
-    await b.checkTip();
+    tip = { hash: 'bb'.repeat(32), time: nowS() - 60 };
+    await b.sampleTip();
     expect(await status()).toMatchObject({ tipStale: false });
+
+    // Core goes away: the last tip time stays and keeps ageing
+    up = false;
+    await b.sampleTip();
+    expect((await status()).tipTime).toBe(tip.time);
+  });
+});
+
+describe('refreshHeight', () => {
+  it('commits a height only with its block hash, so a failed hash lookup is retried at the same height', async () => {
+    const b = await fixtureBridge();
+    let fail = true;
+    (b.ingest as unknown as { rpc: CoreRpc }).rpc = {
+      getBlockCount: async () => b.ingest.height + 1,
+      getBlockHash: async () => {
+        if (fail) throw new Error('fetch failed');
+        return 'cc'.repeat(32);
+      },
+    } as unknown as CoreRpc;
+    const before = b.ingest.height;
+    b.ingest.tipHash = '';
+    await expect(b.ingest.refreshHeight()).rejects.toThrow('fetch failed');
+    expect(b.ingest.height).toBe(before);
+    fail = false;
+    expect(await b.ingest.refreshHeight()).toBe(before + 1);
+    expect(b.ingest.tipHash).toBe('cc'.repeat(32));
   });
 });

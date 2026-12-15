@@ -11,6 +11,7 @@ import { Publisher, type CycleValues, type PublishSummary } from './publish/publ
 import { coreCurrentFundingVotes, compareWithCore, computeAll, RetiredVoteSets, storeTally, type CoreComparison, type TallyRun } from './tally.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const TIP_SAMPLE_MS = 60_000;
 
 export interface CoreState {
   reachable: boolean;
@@ -45,6 +46,7 @@ export class Bridge {
   core: CoreState = { reachable: false, lastError: null, blockchainSynced: false, governanceSynced: false, txindexSynced: null, version: null, tipTime: null };
   private tipTimeHash = '';
   private tipWasStale = false;
+  private tipTimer: ReturnType<typeof setInterval> | null = null;
   govInfo: GovernanceInfo | null = null;
   nextBudgetDuffs = 0;
   lastRun: TallyRun | null = null;
@@ -121,23 +123,34 @@ export class Bridge {
     }
   }
 
-  /** Reads the tip block's time when the tip changed, and logs when the tip turns stale or fresh again. */
-  async checkTip(): Promise<void> {
-    const hash = this.ingest.tipHash;
-    if (hash && hash !== this.tipTimeHash) {
-      try {
+  /**
+   * Samples Core's tip on its own (not through the block path, which waits for a synced Core and a ready publisher): reads the
+   * tip block's time when the tip changed, and logs when the tip turns stale or fresh again. A failed read keeps the last time.
+   */
+  async sampleTip(): Promise<void> {
+    try {
+      const hash = await this.rpc.getBlockHash(await this.rpc.getBlockCount());
+      if (hash !== this.tipTimeHash) {
         this.core.tipTime = (await this.rpc.getBlockHeader(hash)).time;
         this.tipTimeHash = hash;
-      } catch (e) {
-        log.warn('could not read the tip block header', { hash, error: errText(e) });
       }
+    } catch {
+      /* Core unreachable or warming up: the last tip time keeps ageing */
     }
     const { tipAgeS, tipStale } = tipHealth(this.core.tipTime, nowS(), this.cfg.core.staleTipSec);
     if (tipStale !== this.tipWasStale) {
-      if (tipStale) log.error('Core tip is stale: no new block within CORE_STALE_TIP_S (Core unreachable, catching up, or rejecting the chain: see getchaintips)', { height: this.ingest.height, tipAgeS });
-      else log.info('Core tip is fresh again', { height: this.ingest.height, tipAgeS });
+      if (tipStale) log.error('Core tip is stale: no new block within CORE_STALE_TIP_S (Core unreachable, catching up, or rejecting the chain: see getchaintips)', { tipAgeS });
+      else log.info('Core tip is fresh again', { tipAgeS });
       this.tipWasStale = tipStale;
     }
+  }
+
+  /** Samples the tip now and every TIP_SAMPLE_MS until stop(). */
+  watchTip(): void {
+    if (this.tipTimer) return;
+    void this.sampleTip();
+    this.tipTimer = setInterval(() => void this.sampleTip(), TIP_SAMPLE_MS);
+    this.tipTimer.unref?.();
   }
 
   /** Waits (with capped exponential backoff) until Core answers and its chain is synced. */
@@ -160,7 +173,6 @@ export class Bridge {
     await this.probeCore();
     if (!this.core.reachable) throw new Error(`Core unreachable: ${this.core.lastError}`);
     const height = await this.ingest.refreshHeight();
-    await this.checkTip();
     await this.ingest.ensureSnapshot(height);
     if (opts.reconcile ?? nowS() - this.lastReconcileAt >= this.cfg.reconcileIntervalSec) {
       // a peerless regtest node never finishes mnsync; archive what Core lists anyway, but only a synced node's list says
@@ -341,6 +353,7 @@ export class Bridge {
   /** Long-running loop. Never throws; Core outages are retried with backoff. */
   async run(): Promise<void> {
     this.startZmq();
+    if (this.cfg.core.staleTipSec > 0) this.watchTip();
     if (this.cfg.publish.enabled) {
       for (let delay = 5000; !this.stopping; delay = Math.min(delay * 2, 300_000)) {
         try {
@@ -383,6 +396,8 @@ export class Bridge {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    if (this.tipTimer) clearInterval(this.tipTimer);
+    this.tipTimer = null;
     if (this.voteTimer) clearTimeout(this.voteTimer);
     this.voteTimer = null;
     await this.zmq?.stop();
