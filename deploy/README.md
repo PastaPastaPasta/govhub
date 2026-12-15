@@ -71,9 +71,9 @@ all containers, volumes and temporary secrets. Exit code 0 means it passed.
 
 | Network | `dashpay/dashd` tag | Why |
 |---|---|---|
-| mainnet | `24.0.0-rc.4` | mainnet needs >= v23.1; v24 serves quorum proofs (`/v1/quorum-proof`). Moves to v24.0.0 when it is released |
-| testnet | `24.0.0-rc.4` | testnet activated V24 on 2026-10-23 |
-| regtest | `24.0.0-rc.4` | CI and smoke tests exercise the v24 code path |
+| mainnet | `24.0.6` | V24 is active on mainnet since block 2588544 (2026-12-14). 23.x and 24.0.0-rc.4 reject that block (`bad-cbtx-version`) and stop at 2588543. v24 serves quorum proofs (`/v1/quorum-proof`) |
+| testnet | `24.0.6` | testnet activated V24 on 2026-10-23 |
+| regtest | `24.0.6` | CI and smoke tests exercise the v24 code path |
 
 Both tags are multi-arch (amd64 and arm64; checked with `docker manifest inspect`). A Core
 upgrade is a decision (section 7), so there is no `latest`. Off regtest the node runs with the
@@ -165,7 +165,7 @@ block and rebuilds chainstate and indexes, so you trust only your own copy. No n
 ```sh
 # Start from an empty volume: `docker compose down -v` first if dashd has already run.
 docker compose up --no-deps --no-start dashd                 # creates the volume
-IMG=dashpay/dashd:24.0.0-rc.4                                # the tag you deploy
+IMG=dashpay/dashd:24.0.6                                # the tag you deploy
 VOL=govhub_dashd-data                                        # <project>_dashd-data in `docker volume ls`
 DEST=/home/dash/.dashcore/blocks                             # testnet: /home/dash/.dashcore/testnet3/blocks
 docker run --rm -v "$VOL:/home/dash" --entrypoint mkdir "$IMG" -p "$DEST"
@@ -316,12 +316,12 @@ docker compose up -d dashd
 ```
 
 dashd gets 3 minutes to flush on stop. A major upgrade can rewrite on-disk databases, after which
-**you cannot go back** to the old version with the same datadir. Mainnet runs the v24 release
-candidate (it serves quorum proofs; V24 itself is not active on mainnet yet) and moves to v24.0.0 when
-it is released. The mainnet default was 23.1.8 until 2026-10-25: a mainnet node that never set `DASHD_TAG` gets the
-24.0.0-rc.4 image on its next `docker compose pull`, and runs it once `docker compose up -d dashd` recreates the
-container; after that it can't go back with the same datadir. Set `DASHD_TAG=23.1.8` in `.env`
-first to stay on 23.1.8. The bridge reconnects to ZMQ on its own
+**you cannot go back** to the old version with the same datadir. V24 is active on mainnet since block
+2588544 (2026-12-14), so a mainnet node must run a v24 release (24.0.6 by default): 23.x and 24.0.0-rc.4
+reject that block with `bad-cbtx-version`, mark the chain invalid and stay at 2588543 while still
+answering RPC and reporting itself synced. The bridge then reports `core.tipStale` in `/v1/status` and
+its health check fails. After upgrading such a node, it may sync headers from an old peer that is stuck
+too: `dash-cli getpeerinfo`, then `dash-cli disconnectnode "" <id>` for peers on 23.x. The bridge reconnects to ZMQ on its own
 (votes published during the restart are recovered through RPC reconciliation, except superseded
 ones).
 
@@ -390,7 +390,7 @@ the bridge runs from day one.
   (`CORS_ALLOW_ORIGIN`, default `*`). The bridge's data is signed or verifiable by the client, so the
   proxy is not a trust boundary, but an open writable endpoint would be one.
 - **Updates.** Pin image tags and review upgrades. Docker Hub tags can move: for strict
-  reproducibility, pin by digest (`DASHD_TAG` accepts `24.0.0-rc.4@sha256:...`).
+  reproducibility, pin by digest (`DASHD_TAG` accepts `24.0.6@sha256:...`).
 - **Logs.** json-file with rotation (20 MB x 5) per service. dashd logs are verbose.
 - Run the stack as an unprivileged user in the `docker` group. Membership in that group is
   root-equivalent on the host, so do not share the account.

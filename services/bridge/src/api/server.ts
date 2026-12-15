@@ -3,7 +3,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { routePath } from 'hono/route';
-import type { Bridge } from '../bridge.ts';
+import { tipHealth, type Bridge } from '../bridge.ts';
 import type { GovObjectRow, TallyRow, VoteRow } from '../archive/db.ts';
 import { latestSnapshot, mnAddresses, snapshotAt } from '../mnlist.ts';
 import { proposalView } from '../proposal.ts';
@@ -172,7 +172,7 @@ export function createApi(b: Bridge, deps: { now?: () => number } = {}): Hono {
       proposals,
       startedAt: b.startedAt,
       now: nowS(),
-      core: { ...b.core, lastChainLockHash: b.ingest.lastChainLockHash || null },
+      core: { ...b.core, ...tipHealth(b.core.tipTime, nowS(), b.cfg.core.staleTipSec), lastChainLockHash: b.ingest.lastChainLockHash || null },
       zmq: b.zmq ? { url: b.cfg.core.zmqUrl, received: b.zmq.received, gaps: b.zmq.gaps, lastMessageAt: b.zmq.lastMessageAt ? Math.floor(b.zmq.lastMessageAt / 1000) : null } : null,
       archive: {
         objects: count('SELECT COUNT(*) n FROM gov_objects'),

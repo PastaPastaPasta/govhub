@@ -19,6 +19,18 @@ export interface CoreState {
   governanceSynced: boolean;
   txindexSynced: boolean | null;
   version: string | null;
+  /** time of Core's tip block (unix s), null until read */
+  tipTime: number | null;
+}
+
+/**
+ * How old Core's tip is. A node that rejects the network's blocks (an outdated release after a fork) still answers RPC and
+ * reports itself synced, so the tip's age is the only sign that it stopped following the chain.
+ */
+export function tipHealth(tipTime: number | null, now: number, staleTipSec: number): { tipAgeS: number | null; tipStale: boolean } {
+  if (tipTime === null) return { tipAgeS: null, tipStale: false };
+  const tipAgeS = Math.max(0, now - tipTime);
+  return { tipAgeS, tipStale: staleTipSec > 0 && tipAgeS > staleTipSec };
 }
 
 export class Bridge {
@@ -30,7 +42,9 @@ export class Bridge {
   platform: PlatformClient | null = null;
   publisher: Publisher | null = null;
   readonly startedAt = nowS();
-  core: CoreState = { reachable: false, lastError: null, blockchainSynced: false, governanceSynced: false, txindexSynced: null, version: null };
+  core: CoreState = { reachable: false, lastError: null, blockchainSynced: false, governanceSynced: false, txindexSynced: null, version: null, tipTime: null };
+  private tipTimeHash = '';
+  private tipWasStale = false;
   govInfo: GovernanceInfo | null = null;
   nextBudgetDuffs = 0;
   lastRun: TallyRun | null = null;
@@ -107,6 +121,25 @@ export class Bridge {
     }
   }
 
+  /** Reads the tip block's time when the tip changed, and logs when the tip turns stale or fresh again. */
+  async checkTip(): Promise<void> {
+    const hash = this.ingest.tipHash;
+    if (hash && hash !== this.tipTimeHash) {
+      try {
+        this.core.tipTime = (await this.rpc.getBlockHeader(hash)).time;
+        this.tipTimeHash = hash;
+      } catch (e) {
+        log.warn('could not read the tip block header', { hash, error: errText(e) });
+      }
+    }
+    const { tipAgeS, tipStale } = tipHealth(this.core.tipTime, nowS(), this.cfg.core.staleTipSec);
+    if (tipStale !== this.tipWasStale) {
+      if (tipStale) log.error('Core tip is stale: Core stopped following the chain (check its debug.log for rejected blocks)', { height: this.ingest.height, tipAgeS });
+      else log.info('Core tip is fresh again', { height: this.ingest.height, tipAgeS });
+      this.tipWasStale = tipStale;
+    }
+  }
+
   /** Waits (with capped exponential backoff) until Core answers and its chain is synced. */
   async waitForCore(maxWaitMs = Infinity): Promise<boolean> {
     const t0 = Date.now();
@@ -127,6 +160,7 @@ export class Bridge {
     await this.probeCore();
     if (!this.core.reachable) throw new Error(`Core unreachable: ${this.core.lastError}`);
     const height = await this.ingest.refreshHeight();
+    await this.checkTip();
     await this.ingest.ensureSnapshot(height);
     if (opts.reconcile ?? nowS() - this.lastReconcileAt >= this.cfg.reconcileIntervalSec) {
       // a peerless regtest node never finishes mnsync; archive what Core lists anyway, but only a synced node's list says

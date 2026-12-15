@@ -6,7 +6,7 @@
 # needs no gov contract and no identity key. scripts/smoke-regtest.sh drives all of this.
 services:
   dashd:
-    image: dashpay/dashd:${DASHD_TAG:-24.0.0-rc.4}
+    image: dashpay/dashd:${DASHD_TAG:-24.0.6}
     environment:
       DASH_NETWORK: regtest
   bridge:
