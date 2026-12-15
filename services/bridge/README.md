@@ -64,6 +64,7 @@ Environment variables plus mounted secret files. An empty value means the defaul
 | `CORE_RPC_USER` | | |
 | `CORE_RPC_PASSWORD_FILE` | | file holding the RPC password (`CORE_RPC_PASSWORD` also works, for local development only) |
 | `CORE_RPC_TIMEOUT_MS` / `CORE_RPC_RETRIES` | `60000` / `3` | per attempt; retries cover transport errors, HTTP 5xx and RPC_IN_WARMUP (-28) |
+| `CORE_STALE_TIP_S` | `3600` (`0` on regtest) | Core's tip counts as stale when its block is older than this: `/v1/status` reports `core.tipAgeS` and `core.tipStale`, and `bridge healthcheck` fails. A node that rejects the network's blocks (an outdated release after a fork) still answers RPC and reports itself synced. `0` turns it off |
 | `CORE_ZMQ_URL` | `tcp://127.0.0.1:29998` | ONE endpoint carrying the four topics. Empty disables ZMQ (then no signed votes are archived) |
 | `DB_PATH` | `./data/bridge.sqlite` | the archive |
 | `HTTP_HOST` / `HTTP_PORT` | `127.0.0.1` / `8787` | the image sets `0.0.0.0` |

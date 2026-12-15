@@ -27,10 +27,11 @@ services:
   # `ports:` for them, ever. rpcallowip is limited to GOVHUB_SUBNET.
   # ---------------------------------------------------------------------------------------------
   dashd:
-    # Mainnet needs >= v23.1. Every network defaults to the v24 release candidate, which the live
-    # deploys run: v24 is what serves quorum proofs (getquorumproofchain, the bridge's /v1/quorum-proof).
-    # This default moves to the final v24.0.0 when it is released. Override the tag with DASHD_TAG in .env.
-    image: dashpay/dashd:${DASHD_TAG:-24.0.0-rc.4}
+    # Every network defaults to a v24 release: V24 is active on mainnet since block 2588544 (2026-12-14),
+    # and a node older than v24.0 final (including 24.0.0-rc.4) rejects that block and stops following
+    # the chain. v24 also serves quorum proofs (getquorumproofchain, the bridge's /v1/quorum-proof).
+    # Override the tag with DASHD_TAG in .env.
+    image: dashpay/dashd:${DASHD_TAG:-24.0.6}
     restart: unless-stopped
     logging: *default-logging
     # Give dashd time to flush chainstate; an unclean stop can force a long replay on mainnet.
@@ -101,6 +102,7 @@ services:
       BRIDGE_LOG_LEVEL: ${BRIDGE_LOG_LEVEL:-}
       CORE_RPC_TIMEOUT_MS: ${CORE_RPC_TIMEOUT_MS:-}
       CORE_RPC_RETRIES: ${CORE_RPC_RETRIES:-}
+      CORE_STALE_TIP_S: ${CORE_STALE_TIP_S:-}
       RECONCILE_INTERVAL_S: ${RECONCILE_INTERVAL_S:-}
       TALLY_PUBLISH_INTERVAL_S: ${TALLY_PUBLISH_INTERVAL_S:-}
       CYCLE_PUBLISH_INTERVAL_S: ${CYCLE_PUBLISH_INTERVAL_S:-}

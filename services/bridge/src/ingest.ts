@@ -284,9 +284,13 @@ export class Ingestor {
 
   async refreshHeight(): Promise<number> {
     const h = await this.rpc.getBlockCount();
-    if (h > this.height) {
-      this.height = h;
-      this.tipHash = await this.rpc.getBlockHash(h);
+    if (h > this.height || (h === this.height && !this.tipHash)) {
+      const hash = await this.rpc.getBlockHash(h);
+      // ZMQ may have announced a newer block meanwhile
+      if (h > this.height || (h === this.height && !this.tipHash)) {
+        this.height = h;
+        this.tipHash = hash;
+      }
     }
     return this.height;
   }

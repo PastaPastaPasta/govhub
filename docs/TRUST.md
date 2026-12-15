@@ -58,7 +58,7 @@ drawer and from `/about/verification`.
 Surprising findings, all detailed below:
 
 - **The default profile rests on one proof source.** The default is Dev: mainnet Core data on testnet Platform. Its only
-  quorum-proof source is the Dev bridge, which runs Dash Core 24.0.0-rc.4 and serves `/v1/quorum-proof`, so chain facts rest on
+  quorum-proof source is the Dev bridge, which runs Dash Core 24.0.6 and serves `/v1/quorum-proof`, so chain facts rest on
   ChainLocks proven from the quorum checkpoint. If that bridge can't serve a proof (it is unreachable, or a Core without
   `getquorumproofchain` answers 501), chain facts fall back to the header checkpoint and mainnet proof of work, which still counts
   as "Verified" (`apps/web/src/config/registry.ts:167`; section 3).
@@ -241,8 +241,8 @@ quorums from that proven SML.
 | Profile | Core / Platform | Quorum-proof sources | What chain facts rest on today |
 |---|---|---|---|
 | Testnet | testnet / testnet | testnet bridge, then `quorums.testnet.networks.dash.org/proofs` | ChainLocks from the quorum checkpoint. If both sources fail: testnet proof of work, labelled "not secure". |
-| Dev | mainnet / testnet | Dev bridge only. Its dashd runs 24.0.0-rc.4 and serves quorum proofs (`registry.ts:167`). The mainnet quorum list server was removed: it answered 403 and sent no CORS headers (`registry.ts:91-98`). | ChainLocks from the quorum checkpoint. If the bridge can't serve a proof (unreachable, or a Core without `getquorumproofchain` answering 501): mainnet proof of work from the header checkpoint, which counts as "Verified". |
-| Mainnet (default) | mainnet / mainnet | The mainnet bridge, then the Dev bridge. Both run on the same dashd (24.0.0-rc.4) and serve quorum proofs (`registry.ts`, `PROFILES.mainnet.proofBridges`) | As on Dev: ChainLocks from the quorum checkpoint, or mainnet proof of work if neither bridge serves a proof. |
+| Dev | mainnet / testnet | Dev bridge only. Its dashd runs 24.0.6 and serves quorum proofs (`registry.ts:167`). The mainnet quorum list server was removed: it answered 403 and sent no CORS headers (`registry.ts:91-98`). | ChainLocks from the quorum checkpoint. If the bridge can't serve a proof (unreachable, or a Core without `getquorumproofchain` answering 501): mainnet proof of work from the header checkpoint, which counts as "Verified". |
+| Mainnet (default) | mainnet / mainnet | The mainnet bridge, then the Dev bridge. Both run on the same dashd (24.0.6) and serve quorum proofs (`registry.ts`, `PROFILES.mainnet.proofBridges`) | As on Dev: ChainLocks from the quorum checkpoint, or mainnet proof of work if neither bridge serves a proof. |
 
 ## 4. What the "Verified" badge requires
 
@@ -821,7 +821,7 @@ privacy").
 3. **Proof-of-work fallback.**
    - When no quorum-proof source answers, mainnet chain facts rest on the header checkpoint and proof of work (2.3), and still
      show "Verified".
-   - The default Dev profile has one proof source, the Dev bridge (Dash Core 24.0.0-rc.4). If it can't serve a proof, Dev falls
+   - The default Dev profile has one proof source, the Dev bridge (Dash Core 24.0.6). If it can't serve a proof, Dev falls
      back (section 3).
    - On testnet the fallback is labelled "not secure".
    - The chain shield's "Rests on" line says which root was used. The badge itself does not.

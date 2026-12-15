@@ -17,7 +17,7 @@ commands:
   publish --once [--force] one refresh + publish pass (--force ignores the replace throttle)
   verify [--no-core]       recompute hashes, signatures, collateral and tallies from the archive and diff against Core
   backup <file>            online, consistent copy of the SQLite archive (safe while \`run\` is writing)
-  healthcheck              exit 0 if GET /v1/status on HTTP_PORT answers 200
+  healthcheck              exit 0 if GET /v1/status on HTTP_PORT answers 200 and Core's tip is not stale
 
 configuration: environment variables (see README.md "Configuration")`;
 
@@ -39,7 +39,13 @@ async function main(): Promise<number> {
     const port = Number(process.env.HTTP_PORT || 8787);
     try {
       const r = await fetch(`http://127.0.0.1:${port}/v1/status`, { signal: AbortSignal.timeout(5000) });
-      return r.ok ? 0 : 1;
+      if (!r.ok) return 1;
+      const s = (await r.json()) as { core?: { tipStale?: boolean; tipAgeS?: number | null } };
+      if (s.core?.tipStale) {
+        console.error(`Core tip is ${s.core.tipAgeS}s old`);
+        return 1;
+      }
+      return 0;
     } catch {
       return 1;
     }

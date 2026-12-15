@@ -38,6 +38,8 @@ export interface BridgeConfig {
     rpcPassword: string;
     rpcTimeoutMs: number;
     rpcRetries: number;
+    /** Core's tip is reported stale (and the health check fails) when its block is older than this; 0 turns it off. */
+    staleTipSec: number;
     /** Empty = no ZMQ (archive only what RPC reconciliation sees: no signed votes). */
     zmqUrl: string;
   };
@@ -131,6 +133,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       rpcPassword,
       rpcTimeoutMs: int(env, 'CORE_RPC_TIMEOUT_MS', 60_000, 1),
       rpcRetries: int(env, 'CORE_RPC_RETRIES', 3),
+      // a peerless regtest node mines only on demand
+      staleTipSec: int(env, 'CORE_STALE_TIP_S', coreNetwork === 'regtest' ? 0 : 3600),
       zmqUrl: env.CORE_ZMQ_URL ?? 'tcp://127.0.0.1:29998',
     },
     dbPath: str(env, 'DB_PATH', './data/bridge.sqlite'),
