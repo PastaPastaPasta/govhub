@@ -798,18 +798,24 @@ copies sit on the same disk as the live archive, so ship them off the machine as
 
 **Alerts.** A container's health check failing is the signal: the bridge's turns it unhealthy when
 Core's tip stops advancing (`core.tipStale`, section 10), and dashd, the relay and the issuer have their own.
-Docker does not tell anyone, so `scripts/health-alert.sh` does: run every minute, it POSTs one message
-when a container turns unhealthy (with the health check's last output, e.g. `Core tip is 4000s old`)
-and one when it recovers. It watches every container on the host, so one cron line covers both stacks.
-Put the destination in `secrets/alert_url` (an ntfy topic URL takes the plain-text body; for a Slack or
-Discord webhook also set `ALERT_FORMAT=json`), then add to `/etc/cron.d/govhub-backup`:
+Docker does not tell anyone, so `scripts/health-alert.sh` does. Run every minute, it POSTs one message
+when a container turns unhealthy (with the first line of its newest health-check output, e.g.
+`Core tip is 4000s old`), and one when that container is healthy again, restarting, stopped or removed.
+It watches every container on the host (`ALERT_FILTER` narrows it), so one cron line from any checkout
+covers every stack here. It needs `curl`, `jq`, `flock` and `timeout`. Put the destination in
+`secrets/alert_url`. An ntfy topic URL takes the default plain-text body; a Slack or Discord webhook
+needs `ALERT_FORMAT=json`. Then add `/etc/cron.d/govhub-alert`:
 
 ```
-* * * * * root bash -o pipefail -c '/opt/govhub/deploy/scripts/health-alert.sh 2>&1 | logger -t govhub-alert'
+* * * * * root bash -o pipefail -c 'ALERT_FORMAT=text /opt/govhub/deploy/scripts/health-alert.sh 2>&1 | logger -t govhub-alert'
 ```
 
-A failed send exits non-zero (`journalctl -t govhub-alert`) and is retried on the next run. Check the
-destination once with `curl -d test "$(cat secrets/alert_url)"`.
+A failed send exits non-zero (`journalctl -t govhub-alert`) and is retried on the next run; overlapping
+runs skip, and a Docker that does not answer within 30 s counts as a failure. To check the destination,
+send a test alert from a throwaway container:
+`docker run -d --name alert-test --health-cmd false --health-interval 2s alpine:3.20 sleep 60`, wait
+for `docker ps` to show it unhealthy, run the script with `ALERT_FILTER=^alert-test$`, then
+`docker rm -f alert-test` and run it again for the "removed" message.
 
 **Restarts.**
 
