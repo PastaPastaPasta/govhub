@@ -18,6 +18,7 @@ if [ -z "$URL" ] && [ -r "$URL_FILE" ]; then
   URL="$(tr -d '[:space:]' < "$URL_FILE")"
 fi
 [ -n "$URL" ] || { echo "health-alert: set ALERT_URL or write it to $URL_FILE" >&2; exit 2; }
+case "$URL" in *[[:space:]\"\\]*) echo "health-alert: the alert URL must not contain spaces, quotes or backslashes" >&2; exit 2 ;; esac
 FORMAT="${ALERT_FORMAT:-text}"
 STATE="${ALERT_STATE:-/var/lib/govhub/health-alert.state}"
 FILTER="${ALERT_FILTER:-.}"
@@ -56,11 +57,15 @@ for name in $(comm -13 <(echo "$before") <(echo "$now")); do
   msg+="UNHEALTHY $name${last:+: $last}"$'\n'
 done
 for name in $(comm -23 <(echo "$before") <(echo "$now")); do
-  if ! status="$(dock inspect --format '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}' "$name" 2>/dev/null)"; then
+  rc=0
+  status="$(dock inspect --format '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}' "$name" 2>/dev/null)" || rc=$?
+  [ "$rc" -ne 124 ] || { echo "health-alert: docker is not answering" >&2; exit 1; }
+  if [ "$rc" -ne 0 ]; then
     msg+="gone $name (removed while unhealthy)"$'\n'
     continue
   fi
   case "$status" in
+    "running unhealthy") now+=$'\n'"$name" ;; # still unhealthy (outside ALERT_FILTER, or turned unhealthy again since `docker ps`)
     "running healthy") msg+="recovered $name"$'\n' ;;
     "running starting") msg+="restarted $name (health check not passed yet)"$'\n' ;;
     *) msg+="stopped $name (${status%% *}, was unhealthy)"$'\n' ;;
@@ -68,7 +73,8 @@ for name in $(comm -23 <(echo "$before") <(echo "$now")); do
 done
 [ -n "$msg" ] || exit 0
 
-send "govhub on $(hostname): ${msg%$'\n'}"
-printf '%s\n' "$now" | grep -v '^$' > "$STATE.tmp" || true
+# Discord refuses more than 2000 characters, and a refused message would be retried forever.
+send "$(printf '%s' "govhub on $(hostname): ${msg%$'\n'}" | head -c 1900)"
+{ printf '%s\n' "$now" | grep -v '^$' || [ $? -eq 1 ]; } > "$STATE.tmp"
 mv "$STATE.tmp" "$STATE"
 printf '%s' "$msg"

@@ -97,6 +97,7 @@ wallet disabled (the bridge needs none); `DASHD_EXTRA_ARGS=-disablewallet=0` tur
 | `scripts/init.sh` | prerequisite check, secrets directory (mode 0700), `.env` |
 | `scripts/cloudflare-tunnel.sh` | creates the Cloudflare Tunnel, its ingress and DNS, and writes the token file (section 11) |
 | `scripts/backup.sh` | online backup of the bridge archive with retention (sections 6 and 13) |
+| `scripts/health-alert.sh` | notifies when a container turns unhealthy and when that ends (section 13) |
 | `scripts/smoke-regtest.sh` | end-to-end regtest test |
 
 Choosing a network means choosing which files are layered. `COMPOSE_FILE` in `.env` does it, and
@@ -813,9 +814,10 @@ needs `ALERT_FORMAT=json`. Then add `/etc/cron.d/govhub-alert`:
 A failed send exits non-zero (`journalctl -t govhub-alert`) and is retried on the next run; overlapping
 runs skip, and a Docker that does not answer within 30 s counts as a failure. To check the destination,
 send a test alert from a throwaway container:
-`docker run -d --name alert-test --health-cmd false --health-interval 2s alpine:3.20 sleep 60`, wait
-for `docker ps` to show it unhealthy, run the script with `ALERT_FILTER=^alert-test$`, then
-`docker rm -f alert-test` and run it again for the "removed" message.
+`docker run -d --name alert-test --health-cmd false --health-interval 2s alpine:3.20 sleep 60`. Once
+the cron job is installed it reports `alert-test` within a minute, and again after
+`docker rm -f alert-test`. Before that, run the script by hand with its own state file, so the cron
+job's state is untouched: `ALERT_STATE=/root/alert-test.state ALERT_FILTER='^alert-test$' scripts/health-alert.sh`.
 
 **Restarts.**
 
