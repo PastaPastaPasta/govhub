@@ -53,27 +53,37 @@ now="$(printf '%s\n' "$now" | grep -v '^$' | sort || true)"
 [ -f "$STATE" ] || : > "$STATE"
 before="$(sort "$STATE")"
 
+# One container's state: prints the format's line (stderr warnings, such as a bad docker config, come before it), nothing when the
+# container is gone, and fails on any other Docker error (the run then exits 1 with the state kept, so the next run retries).
+inspect() {
+  local out rc=0
+  out="$(dock inspect --type container --format "$2" "$1" 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in
+      *[Nn]"o such container"* | *[Nn]"o such object"*) return 0 ;;
+      *) echo "health-alert: docker inspect $1 failed: $out" >&2; return 1 ;;
+    esac
+  fi
+  printf '%s\n' "${out##*$'\n'}"
+}
+
 msg=""
 for name in $(comm -13 <(echo "$before") <(echo "$now")); do
-  last="$(dock inspect --format '{{json .State.Health}}' "$name" 2>/dev/null \
-    | jq -r '(.Log // []) | last | .Output // "" | split("\n") | map(select(test("\\S"))) | first // "" | .[:300]' 2>/dev/null || true)"
+  health="$(inspect "$name" '{{json .State.Health}}')"
+  last="$(printf '%s' "${health:-null}" \
+    | jq -r '(.Log // []) | last | .Output // "" | split("\n") | map(select(test("\\S"))) | first // "" | sub("^\\s+"; "") | .[:300]')"
   msg+="UNHEALTHY $name${last:+: $last}"$'\n'
 done
 for name in $(comm -23 <(echo "$before") <(echo "$now")); do
-  rc=0
-  status="$(dock inspect --format '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}' "$name" 2>&1)" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    case "$status" in
-      *[Nn]"o such object"*) msg+="gone $name (removed while unhealthy)"$'\n'; continue ;;
-      *) echo "health-alert: docker inspect $name failed: $status" >&2; exit 1 ;;
-    esac
-  fi
-  status="${status##*$'\n'}" # the format's line; stderr warnings (a bad docker config) come before it
+  status="$(inspect "$name" '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}')"
   case "$status" in
-    "running unhealthy") now+=$'\n'"$name" ;; # still unhealthy (outside ALERT_FILTER, or turned unhealthy again since `docker ps`)
+    "") msg+="gone $name (removed while unhealthy)"$'\n' ;;
+    # still unhealthy (outside ALERT_FILTER, or turned unhealthy again since `docker ps`)
+    "running unhealthy" | "paused unhealthy") now+=$'\n'"$name" ;;
     "running healthy") msg+="recovered $name"$'\n' ;;
     "running starting") msg+="restarted $name (health check not passed yet)"$'\n' ;;
     "restarting "*) msg+="restarting $name (was unhealthy)"$'\n' ;;
+    "running "*) msg+="running $name (no health check any more)"$'\n' ;;
     *) msg+="stopped $name (${status%% *}, was unhealthy)"$'\n' ;;
   esac
 done

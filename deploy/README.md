@@ -819,7 +819,7 @@ the cron job is installed it reports `alert-test` within a minute, and again aft
 `docker rm -f alert-test`. Before that, run the script by hand with its own state file, so the cron
 job's state is untouched, once `docker ps` shows `alert-test` unhealthy (about 6 s):
 `ALERT_STATE=/root/alert-test.state ALERT_FILTER='^alert-test$' scripts/health-alert.sh` (add `ALERT_FORMAT=json` for Slack or
-Discord). Run it once more after `docker rm -f alert-test` for the "gone" message, which also clears the test state.
+Discord). Run it once more after `docker rm -f alert-test` for the "gone" message, then `rm /root/alert-test.state*`.
 
 **Restarts.**
 
