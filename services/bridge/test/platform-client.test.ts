@@ -1,6 +1,6 @@
 // PlatformClient without a network: the PV13 query lint on every bridge query, and the protocol version taken from proved metadata
 // (the SDK's own version() can lag it), which decides the create id rule.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PlatformClient } from '../src/publish/platform.ts';
 
 const CONTRACT = '3ueAfbVe8LvCxYWk7bKvXxc5uHe7E1TDJHzN3k3ZDehZ';
@@ -61,29 +61,59 @@ describe('PlatformClient protocol version comes from proved metadata', () => {
   });
 });
 
-describe('PlatformClient.withRetries keeps the SDK nonce cache in step', () => {
-  const client = () => {
+describe('PlatformClient recovers from a nonce cache that ran ahead of Platform (40204)', () => {
+  // The SDK's cache as in rs-sdk: the next nonce is max(cached, Platform) + 1, refreshIdentityNonce keeps the cached value, and
+  // Platform refuses a nonce more than 24 ahead. Only a new instance (empty cache) takes Platform's nonce again.
+  function world(chainNonce: bigint, cachedNonce: bigint) {
+    const chain = { nonce: chainNonce };
+    let instances = 0;
+    const makeSdk = (start: bigint | null) => {
+      let cached = start;
+      return {
+        connect: async () => {},
+        version: () => 15,
+        contracts: { fetchWithProof: async () => ({ data: {}, metadata: { protocolVersion: 15 } }) },
+        wasm: { refreshIdentityNonce: async () => {} },
+        documents: {
+          replace: async () => {
+            const next = (cached !== null && cached > chain.nonce ? cached : chain.nonce) + 1n;
+            cached = next;
+            if (next > chain.nonce + 24n) throw new Error(`The current identity nonce is ${chain.nonce}, we are setting ${next}, error is nonce too far in future [code 40204]`);
+            chain.nonce = next;
+          },
+        },
+      };
+    };
+    const w = {
+      EvoSDK: { mainnetTrusted: () => (instances++, makeSdk(null)) },
+      Document: { fromObject: (obj: unknown) => obj },
+    };
     const c = new PlatformClient('mainnet', CONTRACT);
-    let refreshed = 0;
-    Object.assign(c as unknown as Record<string, unknown>, { refreshNonce: async () => void refreshed++ });
-    return { c, refreshed: () => refreshed };
-  };
+    Object.assign(c as unknown as Record<string, unknown>, { sdk: makeSdk(cachedNonce), w, connected: true, identityId: IDENTITY });
+    return { c, chain, instances: () => instances };
+  }
 
-  it('refreshes after a refusal that is not retried (a create the SDK refused after taking a nonce)', async () => {
-    const { c, refreshed } = client();
-    const refused = 'document id 11111111111111111111111111111111 does not match the id X derived from the supplied entropy';
-    await expect(c.withRetries('create tally', async () => Promise.reject(new Error(refused)))).rejects.toThrow(refused);
-    expect(refreshed()).toBe(1);
+  afterEach(() => vi.useRealTimers());
+
+  it('a replace refused with 40204 swaps in a new SDK instance and lands with the next Platform nonce', async () => {
+    vi.useFakeTimers();
+    const { c, chain, instances } = world(838n, 1476n);
+    const run = c.withRetries('replace talliesSet 0 r557', () => c.replace('talliesSet', CONTRACT, 557, {}));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await run).toEqual({ value: undefined, attempts: 2 });
+    expect(chain.nonce).toBe(839n);
+    expect(instances()).toBe(1);
   });
 
-  it('refreshes on "nonce too far in future" (40204) and the retry succeeds', async () => {
-    const { c, refreshed } = client();
-    let calls = 0;
-    const r = await c.withRetries('replace talliesSet 0 r557', async () => {
-      if (++calls === 1) throw new Error('Identity X is trying to set an invalid identity nonce ... nonce too far in future [code 40204]');
-      return 'ok';
-    });
-    expect(r).toEqual({ value: 'ok', attempts: 2 });
-    expect(refreshed()).toBe(1);
-  }, 10_000);
+  it('concurrent 40204s share one swap, and another waits 30 s', async () => {
+    vi.useFakeTimers();
+    const { c, instances } = world(838n, 1476n);
+    await Promise.all([c.resetNonceCache(), c.resetNonceCache(), c.resetNonceCache()]);
+    expect(instances()).toBe(1);
+    await c.resetNonceCache();
+    expect(instances()).toBe(1);
+    vi.advanceTimersByTime(30_000);
+    await c.resetNonceCache();
+    expect(instances()).toBe(2);
+  });
 });

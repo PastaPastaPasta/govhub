@@ -4,9 +4,11 @@
 //  - PV13: evo-sdk requires $id = sha256d(contractId || ownerId || typeName || entropy) (Document.generateId throws at PV13);
 //    PV14: a zero $id is accepted and the SDK derives the id (it commits to the identity contract nonce);
 //  - WasmSdkError is not an Error: use errText();
-//  - lagging DAPI nodes answer 40101 "not found" / nonce errors right after a write: retry. The SDK takes the next nonce from its
-//    cache before it validates, so any failed write can leave the cache off the chain ("already present in past", or 40204 "too
-//    far in future" once failures pile up): every failure refreshes the cache (refreshIdentityNonce) before the next write.
+//  - lagging DAPI nodes answer 40101 "not found" / nonce errors right after a write: retry; "nonce already present in past"
+//    means the SDK's cached nonce is stale: refreshIdentityNonce and retry.
+//  - 40204 "nonce too far in future": the SDK's cache ran ahead of Platform (every write refused before broadcast, such as rc.8's
+//    id refusals on PV15, still took a nonce). refreshIdentityNonce cannot lower it (the SDK keeps max(cached, Platform)), so the
+//    client swaps in a new SDK instance, whose empty cache takes Platform's nonce.
 import { randomBytes } from 'node:crypto';
 import { concatBytes, hexToBytes, sha256d, utf8ToBytes } from '@govhub/verify';
 import govSchemas from '@govhub/contracts-v1/gov.json' with { type: 'json' };
@@ -63,6 +65,8 @@ const GOV_LINT_SCHEMAS = govSchemas as unknown as ContractSchemas;
 /** The protocol version a proved response's metadata reports (0 when absent). */
 const metaPv = (r: { metadata?: { protocolVersion?: unknown } } | null | undefined): number => Number(r?.metadata?.protocolVersion) || 0;
 
+const NONCE_RESET_MS = 30_000;
+
 const RETRIABLE = /not found|40101|nonce|timeout|timed out|deadline|unavailable|no available addresses|connection|ECONNRESET|503|502/i;
 
 export class PlatformClient {
@@ -76,6 +80,8 @@ export class PlatformClient {
   private connected = false;
   /** Highest protocol version seen in proved response metadata (the SDK's own version() can lag it, see protocolVersion). */
   private provedPv = 0;
+  private resetting: Promise<void> | null = null;
+  private lastReset = 0;
   /** The contract's document schemas, from the proved read at connect: which gov shape is deployed (see hasDocType/hasProperty). */
   schemas: Record<string, { properties?: Record<string, unknown> }> = {};
 
@@ -84,18 +90,25 @@ export class PlatformClient {
     this.contractId = contractId;
   }
 
+  /** A connected SDK instance (each has its own nonce cache) and its proved read of the gov contract. */
+  private async newSdk(): Promise<{ sdk: any; fetched: any }> {
+    const opts = { settings: { timeoutMs: 60_000, retries: 2 } };
+    const sdk = this.network === 'mainnet' ? this.w.EvoSDK.mainnetTrusted(opts) : this.w.EvoSDK.testnetTrusted(opts);
+    await sdk.connect();
+    // the version ratchets up from proven metadata: run one proved read so writes use the network's real version
+    const fetched = await sdk.contracts.fetchWithProof(this.contractId);
+    this.notePv(fetched);
+    return { sdk, fetched };
+  }
+
   /** Read-only connection (proved queries). */
   async connect(): Promise<void> {
     if (this.connected) return;
     this.w = await import('@dashevo/evo-sdk');
     await (this.w as any).ensureInitialized?.();
-    const opts = { settings: { timeoutMs: 60_000, retries: 2 } };
-    this.sdk = this.network === 'mainnet' ? this.w.EvoSDK.mainnetTrusted(opts) : this.w.EvoSDK.testnetTrusted(opts);
-    await this.sdk.connect();
+    const { sdk, fetched } = await this.newSdk();
+    this.sdk = sdk;
     this.connected = true;
-    // the version ratchets up from proven metadata: run one proved read so writes use the network's real version
-    const fetched = await this.sdk.contracts.fetchWithProof(this.contractId);
-    this.notePv(fetched);
     const contract = fetched?.data;
     if (!contract) throw new Error(`gov contract ${this.contractId} not found on ${this.network}`);
     this.schemas = contract.schemas;
@@ -227,6 +240,27 @@ export class PlatformClient {
     }
   }
 
+  /**
+   * Replaces the SDK instance, dropping a nonce cache that ran ahead of Platform. Concurrent callers share one swap, and swaps are at
+   * least NONCE_RESET_MS apart; writes still in flight on the old instance may collide with the new one ("already present": retried).
+   */
+  async resetNonceCache(): Promise<void> {
+    if (this.resetting) return this.resetting;
+    if (Date.now() - this.lastReset < NONCE_RESET_MS) return;
+    this.resetting = (async () => {
+      try {
+        this.sdk = (await this.newSdk()).sdk;
+        this.lastReset = Date.now();
+        log.warn('SDK nonce cache was ahead of Platform: replaced the SDK instance');
+      } catch (e) {
+        log.warn('SDK replacement failed; keeping the old instance', { error: errText(e) });
+      } finally {
+        this.resetting = null;
+      }
+    })();
+    return this.resetting;
+  }
+
   /** Runs a write with retries for lagging nodes / nonce errors. `beforeRetry` lets the caller re-check whether the write landed. */
   async withRetries<T>(label: string, fn: () => Promise<T>, beforeRetry?: () => Promise<{ value: T } | null>, attempts = 5): Promise<{ value: T; attempts: number }> {
     let last: unknown;
@@ -236,9 +270,8 @@ export class PlatformClient {
       } catch (e) {
         last = e;
         const msg = errText(e);
-        // A create refused before broadcast (rc.8 on a PV15 network: "document id ... does not match") had already advanced the
-        // cached nonce; left alone, every later write is "too far in future" (40204) and the tallies stop updating.
-        await this.refreshNonce();
+        if (/already present in past|nonce .*past/i.test(msg)) await this.refreshNonce();
+        if (/too far in future|40204/i.test(msg)) await this.resetNonceCache();
         if (i === attempts || !RETRIABLE.test(msg)) break;
         log.warn('platform write failed, retrying', { label, attempt: i, error: msg.slice(0, 300) });
         await new Promise((r) => setTimeout(r, 2000 * i));
