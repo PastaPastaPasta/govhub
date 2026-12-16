@@ -53,28 +53,33 @@ before="$(sort "$STATE")"
 msg=""
 for name in $(comm -13 <(echo "$before") <(echo "$now")); do
   last="$(dock inspect --format '{{json .State.Health}}' "$name" 2>/dev/null \
-    | jq -r '(.Log // []) | last | .Output // "" | split("\n") | map(select(test("\\S"))) | first // ""' 2>/dev/null | cut -c1-300 || true)"
+    | jq -r '(.Log // []) | last | .Output // "" | split("\n") | map(select(test("\\S"))) | first // "" | .[:300]' 2>/dev/null || true)"
   msg+="UNHEALTHY $name${last:+: $last}"$'\n'
 done
 for name in $(comm -23 <(echo "$before") <(echo "$now")); do
   rc=0
-  status="$(dock inspect --format '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}' "$name" 2>/dev/null)" || rc=$?
-  [ "$rc" -ne 124 ] || { echo "health-alert: docker is not answering" >&2; exit 1; }
+  status="$(dock inspect --format '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}' "$name" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ]; then
-    msg+="gone $name (removed while unhealthy)"$'\n'
-    continue
+    case "$status" in
+      *[Nn]"o such"*) msg+="gone $name (removed while unhealthy)"$'\n'; continue ;;
+      *) echo "health-alert: docker inspect $name failed: $status" >&2; exit 1 ;;
+    esac
   fi
   case "$status" in
     "running unhealthy") now+=$'\n'"$name" ;; # still unhealthy (outside ALERT_FILTER, or turned unhealthy again since `docker ps`)
     "running healthy") msg+="recovered $name"$'\n' ;;
     "running starting") msg+="restarted $name (health check not passed yet)"$'\n' ;;
+    "restarting "*) msg+="restarting $name (was unhealthy)"$'\n' ;;
     *) msg+="stopped $name (${status%% *}, was unhealthy)"$'\n' ;;
   esac
 done
 [ -n "$msg" ] || exit 0
 
-# Discord refuses more than 2000 characters, and a refused message would be retried forever.
-send "$(printf '%s' "govhub on $(hostname): ${msg%$'\n'}" | head -c 1900)"
+# Discord refuses more than 2000 characters, and a refused message would be retried forever: whole lines up to 1900 characters
+# (jq counts characters, not bytes, so a cut never splits UTF-8), then how many lines were left out.
+send "$(printf '%s' "govhub on $(hostname): ${msg%$'\n'}" | jq -Rrs '
+  split("\n") as $l | [foreach $l[] as $x (0; . + ($x | length) + 1)] as $c | ([$c[] | select(. <= 1901)] | length) as $n
+  | if $n == ($l | length) then $l | join("\n") else ($l[:$n] | join("\n")) + "\n... (+\($l | length - $n) more)" end')"
 { printf '%s\n' "$now" | grep -v '^$' || [ $? -eq 1 ]; } > "$STATE.tmp"
 mv "$STATE.tmp" "$STATE"
 printf '%s' "$msg"
