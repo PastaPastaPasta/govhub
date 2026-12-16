@@ -215,7 +215,8 @@ ignored for change detection) and the last one with `paid` = trigger payments fo
 RPC/display byte order (contracts-v1 README). Restart-safe: without a local record the document is looked up on its
 unique index (G1/G5b/G8b/G6b, base64 `where` values, PV13 query rules) and adopted; a failed create re-queries before
 retrying, so a write that landed is never duplicated. Writes run at most `PLATFORM_MAX_CONCURRENT_WRITES` at a time and
-retry lagging-node / nonce errors (refreshing the SDK nonce cache on "nonce already present in past"). Document ids:
+retry lagging-node / nonce errors (refreshing the SDK nonce cache on "nonce already present in past"; on 40204 "nonce too far
+in future", the cache ran ahead of Platform and the bridge replaces the SDK instance, at most every 30 s). Document ids:
 PV13 `sha256d(contractId‖ownerId‖type‖entropy)`, PV14 derived by the SDK.
 
 ## HTTP API
