@@ -796,6 +796,21 @@ Check a copy with `sqlite3 /opt/govhub-backups/bridge-<date>.sqlite 'PRAGMA inte
 copies sit on the same disk as the live archive, so ship them off the machine as well, and keep
 `secrets/` in an encrypted backup of its own. Restore: section 6.
 
+**Alerts.** A container's health check failing is the signal: the bridge's turns it unhealthy when
+Core's tip stops advancing (`core.tipStale`, section 10), and dashd, the relay and the issuer have their own.
+Docker does not tell anyone, so `scripts/health-alert.sh` does: run every minute, it POSTs one message
+when a container turns unhealthy (with the health check's last output, e.g. `Core tip is 4000s old`)
+and one when it recovers. It watches every container on the host, so one cron line covers both stacks.
+Put the destination in `secrets/alert_url` (an ntfy topic URL takes the plain-text body; for a Slack or
+Discord webhook also set `ALERT_FORMAT=json`), then add to `/etc/cron.d/govhub-backup`:
+
+```
+* * * * * root bash -o pipefail -c '/opt/govhub/deploy/scripts/health-alert.sh 2>&1 | logger -t govhub-alert'
+```
+
+A failed send exits non-zero (`journalctl -t govhub-alert`) and is retried on the next run. Check the
+destination once with `curl -d test "$(cat secrets/alert_url)"`.
+
 **Restarts.**
 
 ```sh
