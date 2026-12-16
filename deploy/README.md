@@ -814,7 +814,7 @@ needs `ALERT_FORMAT=json`. Then add `/etc/cron.d/govhub-alert`:
 A failed send exits non-zero (`journalctl -t govhub-alert`) and is retried on the next run; overlapping
 runs skip, and a Docker that does not answer within 30 s counts as a failure. To check the destination,
 send a test alert from a throwaway container:
-`docker run -d --name alert-test --health-cmd false --health-interval 2s alpine:3.20 sleep 60`. Once
+`docker run -d --name alert-test --health-cmd false --health-interval 2s alpine:3.20 sleep 600`. Once
 the cron job is installed it reports `alert-test` within a minute, and again after
 `docker rm -f alert-test`. Before that, run the script by hand with its own state file, so the cron
 job's state is untouched, once `docker ps` shows `alert-test` unhealthy (about 6 s):

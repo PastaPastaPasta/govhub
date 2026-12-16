@@ -8,7 +8,7 @@
 #   ALERT_FORMAT    text (default) or json ({"text": ..., "content": ...}, read by Slack and Discord)
 #   ALERT_STATE     file remembering which containers were unhealthy (default: /var/lib/govhub/health-alert.state)
 #   ALERT_FILTER    extended regex on container names to watch (default: every container with a health check)
-# Needs curl, jq, flock and timeout. Exits non-zero when Docker or the notification fails; the state is then kept, so the next run retries.
+# Needs curl, jq, flock, timeout and docker. Exits non-zero when Docker or the notification fails; the state is then kept, so the next run retries.
 set -euo pipefail
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,6 +19,9 @@ if [ -z "$URL" ] && [ -r "$URL_FILE" ]; then
 fi
 [ -n "$URL" ] || { echo "health-alert: set ALERT_URL or write it to $URL_FILE" >&2; exit 2; }
 case "$URL" in *[[:space:]\"\\]*) echo "health-alert: the alert URL must not contain spaces, quotes or backslashes" >&2; exit 2 ;; esac
+for tool in curl jq flock timeout docker; do
+  command -v "$tool" > /dev/null || { echo "health-alert: needs $tool" >&2; exit 2; }
+done
 FORMAT="${ALERT_FORMAT:-text}"
 STATE="${ALERT_STATE:-/var/lib/govhub/health-alert.state}"
 FILTER="${ALERT_FILTER:-.}"
@@ -61,10 +64,11 @@ for name in $(comm -23 <(echo "$before") <(echo "$now")); do
   status="$(dock inspect --format '{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}' "$name" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ]; then
     case "$status" in
-      *[Nn]"o such"*) msg+="gone $name (removed while unhealthy)"$'\n'; continue ;;
+      *[Nn]"o such object"*) msg+="gone $name (removed while unhealthy)"$'\n'; continue ;;
       *) echo "health-alert: docker inspect $name failed: $status" >&2; exit 1 ;;
     esac
   fi
+  status="${status##*$'\n'}" # the format's line; stderr warnings (a bad docker config) come before it
   case "$status" in
     "running unhealthy") now+=$'\n'"$name" ;; # still unhealthy (outside ALERT_FILTER, or turned unhealthy again since `docker ps`)
     "running healthy") msg+="recovered $name"$'\n' ;;
@@ -75,11 +79,12 @@ for name in $(comm -23 <(echo "$before") <(echo "$now")); do
 done
 [ -n "$msg" ] || exit 0
 
-# Discord refuses more than 2000 characters, and a refused message would be retried forever: whole lines up to 1900 characters
-# (jq counts characters, not bytes, so a cut never splits UTF-8), then how many lines were left out.
-send "$(printf '%s' "govhub on $(hostname): ${msg%$'\n'}" | jq -Rrs '
-  split("\n") as $l | [foreach $l[] as $x (0; . + ($x | length) + 1)] as $c | ([$c[] | select(. <= 1901)] | length) as $n
+# Discord refuses more than 2000 characters and ntfy more than 4096 bytes, and a refused message would be retried forever: whole
+# lines up to 1900 bytes (cut in jq, so never inside a UTF-8 character), then how many lines were left out.
+out="$(printf '%s' "govhub on $(hostname): ${msg%$'\n'}" | jq -Rrs '
+  split("\n") as $l | [foreach $l[] as $x (0; . + ($x | utf8bytelength) + 1)] as $c | ([$c[] | select(. <= 1901)] | length) as $n
   | if $n == ($l | length) then $l | join("\n") else ($l[:$n] | join("\n")) + "\n... (+\($l | length - $n) more)" end')"
+send "$out"
 { printf '%s\n' "$now" | grep -v '^$' || [ $? -eq 1 ]; } > "$STATE.tmp"
 mv "$STATE.tmp" "$STATE"
 printf '%s' "$msg"
