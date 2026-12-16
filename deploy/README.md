@@ -97,6 +97,7 @@ wallet disabled (the bridge needs none); `DASHD_EXTRA_ARGS=-disablewallet=0` tur
 | `scripts/init.sh` | prerequisite check, secrets directory (mode 0700), `.env` |
 | `scripts/cloudflare-tunnel.sh` | creates the Cloudflare Tunnel, its ingress and DNS, and writes the token file (section 11) |
 | `scripts/backup.sh` | online backup of the bridge archive with retention (sections 6 and 13) |
+| `scripts/health-alert.sh` | notifies when a container turns unhealthy and when that ends (section 13) |
 | `scripts/smoke-regtest.sh` | end-to-end regtest test |
 
 Choosing a network means choosing which files are layered. `COMPOSE_FILE` in `.env` does it, and
@@ -795,6 +796,30 @@ monitoring see a failed backup:
 Check a copy with `sqlite3 /opt/govhub-backups/bridge-<date>.sqlite 'PRAGMA integrity_check'`. These
 copies sit on the same disk as the live archive, so ship them off the machine as well, and keep
 `secrets/` in an encrypted backup of its own. Restore: section 6.
+
+**Alerts.** A container's health check failing is the signal: the bridge's turns it unhealthy when
+Core's tip stops advancing (`core.tipStale`, section 10), and dashd, the relay and the issuer have their own.
+Docker does not tell anyone, so `scripts/health-alert.sh` does. Run every minute, it POSTs one message
+when a container turns unhealthy (with the first line of its newest health-check output, e.g.
+`Core tip is 4000s old`), and one when that container is healthy again, restarting, stopped or removed.
+It watches every container on the host (`ALERT_FILTER` narrows it), so one cron line from any checkout
+covers every stack here. It needs `curl`, `jq`, `flock` and `timeout`. Put the destination in
+`secrets/alert_url`. An ntfy topic URL takes the default plain-text body; a Slack or Discord webhook
+needs `ALERT_FORMAT=json`. Then add `/etc/cron.d/govhub-alert`:
+
+```
+* * * * * root bash -o pipefail -c 'ALERT_FORMAT=text /opt/govhub/deploy/scripts/health-alert.sh 2>&1 | logger -t govhub-alert'
+```
+
+A failed send exits non-zero (`journalctl -t govhub-alert`) and is retried on the next run; overlapping
+runs skip, and a Docker that does not answer within 30 s counts as a failure. To check the destination,
+send a test alert from a throwaway container:
+`docker run -d --name alert-test --health-cmd false --health-interval 2s alpine:3.20 sleep 600`. Once
+the cron job is installed it reports `alert-test` within a minute, and again after
+`docker rm -f alert-test`. Before that, run the script by hand with its own state file, so the cron
+job's state is untouched, once `docker ps` shows `alert-test` unhealthy (about 6 s):
+`ALERT_STATE=/root/alert-test.state ALERT_FILTER='^alert-test$' scripts/health-alert.sh` (add `ALERT_FORMAT=json` for Slack or
+Discord). Run it once more after `docker rm -f alert-test` for the "gone" message, then `rm /root/alert-test.state*`.
 
 **Restarts.**
 
