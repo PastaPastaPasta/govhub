@@ -60,3 +60,30 @@ describe('PlatformClient protocol version comes from proved metadata', () => {
     expect(pv14.createdIds[0]!.every((b) => b === 0)).toBe(true);
   });
 });
+
+describe('PlatformClient.withRetries keeps the SDK nonce cache in step', () => {
+  const client = () => {
+    const c = new PlatformClient('mainnet', CONTRACT);
+    let refreshed = 0;
+    Object.assign(c as unknown as Record<string, unknown>, { refreshNonce: async () => void refreshed++ });
+    return { c, refreshed: () => refreshed };
+  };
+
+  it('refreshes after a refusal that is not retried (a create the SDK refused after taking a nonce)', async () => {
+    const { c, refreshed } = client();
+    const refused = 'document id 11111111111111111111111111111111 does not match the id X derived from the supplied entropy';
+    await expect(c.withRetries('create tally', async () => Promise.reject(new Error(refused)))).rejects.toThrow(refused);
+    expect(refreshed()).toBe(1);
+  });
+
+  it('refreshes on "nonce too far in future" (40204) and the retry succeeds', async () => {
+    const { c, refreshed } = client();
+    let calls = 0;
+    const r = await c.withRetries('replace talliesSet 0 r557', async () => {
+      if (++calls === 1) throw new Error('Identity X is trying to set an invalid identity nonce ... nonce too far in future [code 40204]');
+      return 'ok';
+    });
+    expect(r).toEqual({ value: 'ok', attempts: 2 });
+    expect(refreshed()).toBe(1);
+  }, 10_000);
+});

@@ -4,8 +4,9 @@
 //  - PV13: evo-sdk requires $id = sha256d(contractId || ownerId || typeName || entropy) (Document.generateId throws at PV13);
 //    PV14: a zero $id is accepted and the SDK derives the id (it commits to the identity contract nonce);
 //  - WasmSdkError is not an Error: use errText();
-//  - lagging DAPI nodes answer 40101 "not found" / nonce errors right after a write: retry; "nonce already present in past"
-//    means the SDK's cached nonce is stale: refreshIdentityNonce and retry.
+//  - lagging DAPI nodes answer 40101 "not found" / nonce errors right after a write: retry. The SDK takes the next nonce from its
+//    cache before it validates, so any failed write can leave the cache off the chain ("already present in past", or 40204 "too
+//    far in future" once failures pile up): every failure refreshes the cache (refreshIdentityNonce) before the next write.
 import { randomBytes } from 'node:crypto';
 import { concatBytes, hexToBytes, sha256d, utf8ToBytes } from '@govhub/verify';
 import govSchemas from '@govhub/contracts-v1/gov.json' with { type: 'json' };
@@ -235,7 +236,9 @@ export class PlatformClient {
       } catch (e) {
         last = e;
         const msg = errText(e);
-        if (/already present in past|nonce .*past/i.test(msg)) await this.refreshNonce();
+        // A create refused before broadcast (rc.8 on a PV15 network: "document id ... does not match") had already advanced the
+        // cached nonce; left alone, every later write is "too far in future" (40204) and the tallies stop updating.
+        await this.refreshNonce();
         if (i === attempts || !RETRIABLE.test(msg)) break;
         log.warn('platform write failed, retrying', { label, attempt: i, error: msg.slice(0, 300) });
         await new Promise((r) => setTimeout(r, 2000 * i));
