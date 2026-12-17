@@ -1,5 +1,6 @@
 // View model: joins a proposal with its tallies and the cycle into what a card / page shows.
 import type { Cycle, Proposal, Provenance, ProvenanceKind, Sourced, Tally } from '../data/types.ts';
+import { sameCounts } from '../verify/aggregate.ts';
 import { contentFailure, isFailed, type CheckState } from '../verify/checks.ts';
 import { isLameDuck, remainingWithSlack, startsLater, type StartsLater } from './lameDuck.ts';
 import { absoluteYes, compareRank, fundingThreshold, passState, paymentSchedule, type GovParams, type PassState, type PaymentSchedule } from './governance.ts';
@@ -41,13 +42,14 @@ function contentCheck(p: Proposal): Row['content'] {
 }
 
 /**
- * The tally to show: the fresher of the two (lists), or with `prefer: 'platform'` the Platform document whenever there is one (the
- * proposal page: its recount is checked against the proven record, never against the bridge's own live tally).
+ * The tally to show: the fresher of the two (lists), or with `prefer: 'platform'` the Platform document while it still has the
+ * bridge's latest counts (the proposal page: its recount is checked against the proven record). Once the bridge's newer tally has
+ * other counts, Platform has fallen behind and the page shows the bridge's, so it never lags the list.
  */
 export function pickTally(platform: Sourced<Tally> | null | undefined, bridge: Sourced<Tally> | null | undefined, prefer: 'fresher' | 'platform' = 'fresher'): Sourced<Tally> | null {
-  if (prefer === 'platform' && platform) return platform;
-  if (bridge && (!platform || bridge.value.asOfHeight > platform.value.asOfHeight)) return bridge;
-  return platform ?? null;
+  const newer = bridge && (!platform || bridge.value.asOfHeight > platform.value.asOfHeight) ? bridge : null;
+  if (prefer === 'platform' && platform && (!newer || sameCounts(newer.value, platform.value))) return platform;
+  return newer ?? platform ?? null;
 }
 
 export function thresholdOf(cycle: Sourced<Cycle> | null, params: GovParams): Sourced<number> | null {

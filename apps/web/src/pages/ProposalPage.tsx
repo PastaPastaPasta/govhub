@@ -176,7 +176,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   const [talliesAttempt, setTalliesAttempt] = useState(0);
   const tallies = useAsync(() => source.tallies([p.govHash]), [source, p.govHash, talliesAttempt]);
   const cycle = gov.cycle.data ?? null;
-  // The Platform tally document whenever there is one: the recount is checked against that proven record, not the bridge's own.
+  // The Platform tally document while it is current (the recount is checked against that proven record), the bridge's once Platform falls behind.
   const row = useMemo(() => deriveRow(sp, tallies.data ?? new Map(), gov.bridgeTallies, cycle, params, now, 'platform'), [sp, tallies.data, gov.bridgeTallies, cycle, params, now]);
   const trust = useProposalTrust(p, row, tallies.loading);
   const [drawer, setDrawer] = useState(false);
