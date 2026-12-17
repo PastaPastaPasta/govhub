@@ -73,6 +73,8 @@ export function deriveRow(
   const threshold = thresholdOf(cycle, params);
   const absYes = tally ? absoluteYes(tally.value) : null;
   const later = cycle ? startsLater(p.value, cycle.value, params, nowS) : null;
+  // whether the page offers voting stays on the proven record's flag whenever there is one, never the bridge's live word
+  const budgetFlag = (prefer === 'platform' ? platformTally ?? tally : tally)?.value.inNextBudget;
   return {
     p,
     tally,
@@ -83,7 +85,7 @@ export function deriveRow(
     // not yet due: "not in the next budget" is no warning, so passing is judged by votes alone
     state: absYes !== null && threshold ? passState(absYes, threshold.value, later ? undefined : tally!.value.inNextBudget) : null,
     schedule: cycle ? paymentSchedule(p.value, cycle.value, params, nowS) : null,
-    lameDuck: isLameDuck(p.value, cycle ? remainingWithSlack(p.value, cycle.value, params, nowS) : null, nowS, !!tally?.value.inNextBudget),
+    lameDuck: isLameDuck(p.value, cycle ? remainingWithSlack(p.value, cycle.value, params, nowS) : null, nowS, !!budgetFlag),
     startsLater: later,
     content: contentCheck(p.value),
   };
