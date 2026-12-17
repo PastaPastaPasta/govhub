@@ -17,6 +17,7 @@ const hold = vi.hoisted(() => ({
   report: null as unknown,
   funded: null as unknown,
   cycle: null as unknown,
+  bridgeTallies: new Map() as unknown,
   keyring: 'open',
   contentOk: false,
   collateral: { verdict: null } as unknown,
@@ -27,7 +28,7 @@ const hold = vi.hoisted(() => ({
 vi.mock('../app/context.tsx', () => ({
   useApp: () => ({
     source: { now: () => NOW, bridgeDescriptor: () => null },
-    gov: { cycle: { data: hold.cycle }, bridgeTallies: new Map() },
+    gov: { cycle: { data: hold.cycle }, bridgeTallies: hold.bridgeTallies },
     params: GOV_PARAMS.mainnet,
     checks: { state: () => ({ status: 'passed' }) },
   }),
@@ -81,10 +82,11 @@ const report = (over: { paid: number; remainingEstimate: number }): ChainReport 
     threshold: { value: 332, validWeighted: 3320, height: 1, status: 'verified', legacy: { valid: 0, proven: 0 } },
   }) as unknown as ChainReport;
 
-async function view(p: Sourced<Proposal>, opts: { estTime: number; report: ChainReport | null; inNextBudget?: boolean }) {
+async function view(p: Sourced<Proposal>, opts: { estTime: number; report: ChainReport | null; inNextBudget?: boolean; bridgeInNextBudget?: boolean }) {
+  hold.bridgeTallies = opts.bridgeInNextBudget === undefined ? new Map() : new Map([['aa', { value: { govHash: 'aa', asOfHeight: 120, yesWeighted: 900, noWeighted: 348, abstainWeighted: 0, yesCount: 310, noCount: 20, abstainCount: 0, voteSetHash: 'bb', rank: 1, inNextBudget: opts.bridgeInNextBudget, margin: 0 }, prov }]]);
   hold.tally = { value: { govHash: 'aa', asOfHeight: 100, yesWeighted: 852, noWeighted: 348, abstainWeighted: 0, yesCount: 300, noCount: 20, abstainCount: 0, voteSetHash: '', rank: 1, inNextBudget: opts.inNextBudget ?? false, margin: 0 }, prov };
   hold.report = opts.report;
-  hold.funded = opts.inNextBudget ?? null;
+  hold.funded = opts.bridgeInNextBudget === undefined ? (opts.inNextBudget ?? null) : null;
   hold.cycle = cycle(opts.estTime);
   return render(
     <MemoryRouter>
@@ -141,6 +143,17 @@ describe('ProposalView for a proposal with payments left', () => {
     const { el } = await view(pshenmic, { estTime: NOW + 23 * DAY, report: report({ paid: 1, remainingEstimate: 1 }) });
     expect(el.querySelector('[data-testid="lameduck-status"]')).toBeNull();
     expect(el.querySelector('[data-testid="summary"]')!.textContent).toContain('1, 1 more possible');
+  });
+
+  it("a newer bridge tally's inNextBudget never decides whether voting is offered (Platform's flag does)", async () => {
+    const off = await view(pshenmic, { estTime: NOW + 23 * DAY, report: report({ paid: 1, remainingEstimate: 0 }), inNextBudget: false, bridgeInNextBudget: true });
+    expect(off.el.querySelector('[data-testid="p-votes"]')!.textContent).toContain('900');
+    expect(off.el.querySelector('[data-testid="lameduck-status"]')).not.toBeNull();
+    expect(off.el.querySelector('[data-testid="vote-panel"]')).toBeNull();
+    const on = await view(pshenmic, { estTime: NOW + 23 * DAY, report: report({ paid: 1, remainingEstimate: 0 }), inNextBudget: true, bridgeInNextBudget: false });
+    expect(on.el.querySelector('[data-testid="p-votes"]')!.textContent).toContain('900');
+    expect(on.el.querySelector('[data-testid="lameduck-status"]')).toBeNull();
+    expect(on.el.querySelector('[data-testid="vote-panel"]')).not.toBeNull();
   });
 
   it('is not a lame duck when the next superblock is flagged to pay it', async () => {

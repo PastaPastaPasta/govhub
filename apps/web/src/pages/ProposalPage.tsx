@@ -228,7 +228,9 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   // Nothing left that can pay it: the list's estimate (with its slack) and, once there is one, the verified chain's "N more possible"
   // fact must both say so, so the page never shows "0 more possible" next to a passing bar, nor "1 payment left" above "no more".
   const payments = chain?.payments ?? null;
-  const lameDuck = row.lameDuck && !inBudget && (!payments || payments.remainingEstimate <= 0);
+  // whether voting is offered: the proven record's flag, never a newer bridge tally's alone
+  const gateInBudget = trust.funded ?? !!(row.platformTally ?? row.tally)?.value.inNextBudget;
+  const lameDuck = row.lameDuck && !gateInBudget && (!payments || payments.remainingEstimate <= 0);
   // the verified chain's schedule once there is one (the deadline height is then proven, its time Core's own estimate)
   const untilDeadline = chain ? chain.schedule.deadlineEstTime - now : cycle ? votingDeadlineTime(cycle.value, params) - now : null;
 
