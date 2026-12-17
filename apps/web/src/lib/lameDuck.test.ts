@@ -39,6 +39,18 @@ describe('isLameDuck', () => {
     expect(deriveRow(p, new Map([['a', tally('a')]]), new Map(), cycleAt(next), MAIN, NOW).lameDuck).toBe(true);
   });
 
+  it("the proposal page keeps Platform's inNextBudget for the lame-duck gate, even when it shows a newer bridge tally", () => {
+    const cycle = cycleAt(NOW + 23 * DAY);
+    const p = proposal('a', { startEpoch: SEP29, endEpoch: OCT27 });
+    const plat = (inNextBudget: boolean) => new Map([['a', tally('a', { asOfHeight: 100, inNextBudget })]]);
+    const br = (inNextBudget: boolean) => new Map([['a', tally('a', { asOfHeight: 120, yesWeighted: 500, inNextBudget })]]);
+    const page = (pl: boolean, b: boolean) => deriveRow(p, plat(pl), br(b), cycle, MAIN, NOW, 'platform');
+    expect(page(false, true).tally!.value.asOfHeight).toBe(120);
+    expect(page(false, true).lameDuck).toBe(true);
+    expect(page(true, false).lameDuck).toBe(false);
+    expect(deriveRow(p, new Map(), br(true), cycle, MAIN, NOW, 'platform').lameDuck).toBe(false);
+  });
+
   it('the next superblock falls after end_epoch + 2 h and none was in its window: nothing could ever pay it', () => {
     const p = proposal('a', { startEpoch: NOW - DAY, endEpoch: NOW + 2 * DAY });
     const cycle = cycleAt(NOW + 10 * DAY); // the previous superblock was ~20 days ago, before it started

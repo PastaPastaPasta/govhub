@@ -77,13 +77,37 @@ describe('view model', () => {
     expect(perPayment({ superblockCycle: Math.round((3 * 86400) / main.blockSeconds), blockSeconds: main.blockSeconds })).toBe('per payment (every ~3 days)');
   });
 
-  it('the proposal page prefers the Platform tally; lists show the fresher one', () => {
+  it('the proposal page prefers the Platform tally while it is current; lists show the fresher one', () => {
     const p = proposal('aa', 'x');
     const plat = new Map([['aa', tally('aa', { asOfHeight: 10 })]]);
     const br = new Map([['aa', tally('aa', { asOfHeight: 12 })]]);
     expect(deriveRow(p, plat, br, null, GOV_PARAMS.mainnet, 0).tally!.value.asOfHeight).toBe(12);
     expect(deriveRow(p, plat, br, null, GOV_PARAMS.mainnet, 0, 'platform').tally!.value.asOfHeight).toBe(10);
     expect(deriveRow(p, new Map(), br, null, GOV_PARAMS.mainnet, 0, 'platform').tally!.value.asOfHeight).toBe(12);
+    expect(deriveRow(p, plat, new Map(), null, GOV_PARAMS.mainnet, 0, 'platform').tally!.value.asOfHeight).toBe(10);
+  });
+
+  it('the proposal page falls back to the bridge tally once Platform is stale', () => {
+    const p = proposal('aa', 'x');
+    const plat = new Map([['aa', tally('aa', { asOfHeight: 10, yesWeighted: 273, noWeighted: 30, abstainWeighted: 1, voteSetHash: 'a'.repeat(64) })]]);
+    const br = new Map([['aa', tally('aa', { asOfHeight: 12, yesWeighted: 347, noWeighted: 30, abstainWeighted: 0, voteSetHash: 'b'.repeat(64) })]]);
+    const page = deriveRow(p, plat, br, null, GOV_PARAMS.mainnet, 0, 'platform');
+    const list = deriveRow(p, plat, br, null, GOV_PARAMS.mainnet, 0);
+    expect(page.tally).toBe(br.get('aa'));
+    expect(page.tally).toBe(list.tally);
+    expect(page.absYes).toBe(317);
+    // same counts but another vote set: Platform is behind too; another next-budget flag alone never moves the page off it (D-066)
+    const same = { yesWeighted: 273, noWeighted: 30, abstainWeighted: 1, voteSetHash: 'a'.repeat(64) };
+    const pl = new Map([['aa', tally('aa', { asOfHeight: 10, ...same, inNextBudget: true })]]);
+    const at = (over: Partial<Tally>) => deriveRow(p, pl, new Map([['aa', tally('aa', { asOfHeight: 900, ...same, inNextBudget: true, ...over })]]), null, GOV_PARAMS.mainnet, 0, 'platform').tally!.value.asOfHeight;
+    expect(at({})).toBe(10);
+    expect(at({ voteSetHash: 'c'.repeat(64) })).toBe(900);
+    expect(at({ inNextBudget: false, rank: 9 })).toBe(10);
+    // a bridge tally at the same height never replaces Platform's, whatever its counts
+    expect(at({ asOfHeight: 10, yesWeighted: 999 })).toBe(10);
+    // an older bridge tally never replaces Platform's, whatever its counts
+    const old = new Map([['aa', tally('aa', { asOfHeight: 9, yesWeighted: 1 })]]);
+    expect(deriveRow(p, plat, old, null, GOV_PARAMS.mainnet, 0, 'platform').tally).toBe(plat.get('aa'));
   });
 
   it('cadence is derived from the superblock cycle and block spacing', () => {

@@ -167,7 +167,7 @@ export interface ShownTally {
 /** How old (in blocks behind the verified tip) the shown tally may be and still count: about a day on mainnet. */
 export const STALE_TALLY_BLOCKS = 576;
 
-const sameCounts = (a: Tally, b: Tally) =>
+export const sameCounts = (a: Tally, b: Tally): boolean =>
   a.yesWeighted === b.yesWeighted && a.noWeighted === b.noWeighted && a.abstainWeighted === b.abstainWeighted && a.voteSetHash.toLowerCase() === b.voteSetHash.toLowerCase();
 
 export function votesComponent(i: {
@@ -210,7 +210,7 @@ export function votesComponent(i: {
     };
   }
   // The Platform tally document is the proven record of the tally; the bridge's own live tally proves nothing about it.
-  if (shown.name !== PLATFORM_TARGET) return { status: 'reported', reason: "The tally isn't on Platform yet, so the recount can't be checked against the proven record" };
+  if (shown.name !== PLATFORM_TARGET) return { status: 'reported', reason: "The latest tally isn't on Platform yet, so the recount can't be checked against the proven record" };
   if (!hit) return { status: 'reported', reason: 'The tally changed while the votes were recounted; re-check to recount it' };
   const r = hit.run.result;
   // The tally counts votes this browser couldn't prove: the count here leaves them out, so it can't confirm the tally.

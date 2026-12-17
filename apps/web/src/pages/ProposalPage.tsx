@@ -28,7 +28,7 @@ import { findOnOtherProfile } from '../data/elsewhere.ts';
 import { PROFILES, saveErrorText } from '../config/registry.ts';
 import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
-import { deriveRow } from '../lib/view.ts';
+import { deriveRow, pickTally } from '../lib/view.ts';
 import { isLowerBound } from '../verify/chain.ts';
 import { collateralSettled } from '../verify/collateral.ts';
 import { paymentsFact, thresholdFact } from '../verify/facts.ts';
@@ -176,7 +176,7 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   const [talliesAttempt, setTalliesAttempt] = useState(0);
   const tallies = useAsync(() => source.tallies([p.govHash]), [source, p.govHash, talliesAttempt]);
   const cycle = gov.cycle.data ?? null;
-  // The Platform tally document whenever there is one: the recount is checked against that proven record, not the bridge's own.
+  // The Platform tally document while it is current (the recount is checked against that proven record), the bridge's once Platform falls behind.
   const row = useMemo(() => deriveRow(sp, tallies.data ?? new Map(), gov.bridgeTallies, cycle, params, now, 'platform'), [sp, tallies.data, gov.bridgeTallies, cycle, params, now]);
   const trust = useProposalTrust(p, row, tallies.loading);
   const [drawer, setDrawer] = useState(false);
@@ -220,15 +220,18 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   // The proven threshold replaces the bridge's once the chain is verified.
   const threshold = thresholdFact(chain, row.threshold);
   const paid = paymentsFact(chain);
-  // Proven data decides "in the next budget" once the badge is Verified; until then it is the tally's flag, under a lesser badge.
-  const inBudget = trust.funded ?? !!t?.inNextBudget;
+  // Proven data decides "in the next budget" once the badge is Verified; until then it is the fresher tally's flag (as on the list),
+  // under a lesser badge.
+  const inBudget = trust.funded ?? !!pickTally(row.platformTally, row.bridgeTally)?.value.inNextBudget;
   // Not due until a later superblock, by the schedule: "not in the next budget" is no warning, and the next deadline is not its own.
   const later = row.startsLater && !trust.funded ? row.startsLater : null;
   const state = t && row.absYes !== null && threshold ? passState(row.absYes, threshold.value, later ? undefined : inBudget) : null;
   // Nothing left that can pay it: the list's estimate (with its slack) and, once there is one, the verified chain's "N more possible"
   // fact must both say so, so the page never shows "0 more possible" next to a passing bar, nor "1 payment left" above "no more".
   const payments = chain?.payments ?? null;
-  const lameDuck = row.lameDuck && !inBudget && (!payments || payments.remainingEstimate <= 0);
+  // whether voting is offered: the proven record's flag, never a newer bridge tally's alone
+  const gateInBudget = trust.funded ?? !!(row.platformTally ?? row.tally)?.value.inNextBudget;
+  const lameDuck = row.lameDuck && !gateInBudget && (!payments || payments.remainingEstimate <= 0);
   // the verified chain's schedule once there is one (the deadline height is then proven, its time Core's own estimate)
   const untilDeadline = chain ? chain.schedule.deadlineEstTime - now : cycle ? votingDeadlineTime(cycle.value, params) - now : null;
 
