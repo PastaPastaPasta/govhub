@@ -43,12 +43,12 @@ function contentCheck(p: Proposal): Row['content'] {
 
 /**
  * The tally to show: the fresher of the two (lists), or with `prefer: 'platform'` the Platform document while it still has the
- * bridge's latest counts and budget flag (the proposal page: its recount is checked against the proven record). Once the bridge's
- * newer tally differs in either, Platform has fallen behind and the page shows the bridge's, so it never lags the list.
+ * bridge's latest counts (the proposal page: its recount is checked against the proven record). Once the bridge's newer tally has
+ * other counts, Platform has fallen behind and the page shows the bridge's, so it never lags the list.
  */
 export function pickTally(platform: Sourced<Tally> | null | undefined, bridge: Sourced<Tally> | null | undefined, prefer: 'fresher' | 'platform' = 'fresher'): Sourced<Tally> | null {
   const newer = bridge && (!platform || bridge.value.asOfHeight > platform.value.asOfHeight) ? bridge : null;
-  if (prefer === 'platform' && platform && (!newer || (sameCounts(newer.value, platform.value) && newer.value.inNextBudget === platform.value.inNextBudget))) return platform;
+  if (prefer === 'platform' && platform && (!newer || sameCounts(newer.value, platform.value))) return platform;
   return newer ?? platform ?? null;
 }
 

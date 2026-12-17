@@ -28,7 +28,7 @@ import { findOnOtherProfile } from '../data/elsewhere.ts';
 import { PROFILES, saveErrorText } from '../config/registry.ts';
 import { externalPageHost, formatDash, formatDate, formatDateTime, formatDuration, formatInt, shortHash, urlHost } from '../lib/format.ts';
 import { passState, perPayment, votingDeadlineTime } from '../lib/governance.ts';
-import { deriveRow } from '../lib/view.ts';
+import { deriveRow, pickTally } from '../lib/view.ts';
 import { isLowerBound } from '../verify/chain.ts';
 import { collateralSettled } from '../verify/collateral.ts';
 import { paymentsFact, thresholdFact } from '../verify/facts.ts';
@@ -220,8 +220,9 @@ export function ProposalView({ sp }: { sp: Sourced<Proposal> }) {
   // The proven threshold replaces the bridge's once the chain is verified.
   const threshold = thresholdFact(chain, row.threshold);
   const paid = paymentsFact(chain);
-  // Proven data decides "in the next budget" once the badge is Verified; until then it is the tally's flag, under a lesser badge.
-  const inBudget = trust.funded ?? !!t?.inNextBudget;
+  // Proven data decides "in the next budget" once the badge is Verified; until then it is the fresher tally's flag (as on the list),
+  // under a lesser badge.
+  const inBudget = trust.funded ?? !!pickTally(row.platformTally, row.bridgeTally)?.value.inNextBudget;
   // Not due until a later superblock, by the schedule: "not in the next budget" is no warning, and the next deadline is not its own.
   const later = row.startsLater && !trust.funded ? row.startsLater : null;
   const state = t && row.absYes !== null && threshold ? passState(row.absYes, threshold.value, later ? undefined : inBudget) : null;

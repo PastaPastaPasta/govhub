@@ -96,13 +96,13 @@ describe('view model', () => {
     expect(page.tally).toBe(br.get('aa'));
     expect(page.tally).toBe(list.tally);
     expect(page.absYes).toBe(317);
-    // same counts but another vote set, or another next-budget flag: Platform is behind too
+    // same counts but another vote set: Platform is behind too; another next-budget flag alone never moves the page off it (D-066)
     const same = { yesWeighted: 273, noWeighted: 30, abstainWeighted: 1, voteSetHash: 'a'.repeat(64) };
     const pl = new Map([['aa', tally('aa', { asOfHeight: 10, ...same, inNextBudget: true })]]);
     const at = (over: Partial<Tally>) => deriveRow(p, pl, new Map([['aa', tally('aa', { asOfHeight: 900, ...same, inNextBudget: true, ...over })]]), null, GOV_PARAMS.mainnet, 0, 'platform').tally!.value.asOfHeight;
     expect(at({})).toBe(10);
     expect(at({ voteSetHash: 'c'.repeat(64) })).toBe(900);
-    expect(at({ inNextBudget: false })).toBe(900);
+    expect(at({ inNextBudget: false, rank: 9 })).toBe(10);
     // a bridge tally at the same height never replaces Platform's, whatever its counts
     expect(at({ asOfHeight: 10, yesWeighted: 999 })).toBe(10);
     // an older bridge tally never replaces Platform's, whatever its counts
