@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Moderator elections on the fixture set: the list (open ones first, then past ones), and an election page in each phase: two teams
 // voting, a sole team applying, a seated team, a contract nobody has applied for, and an address that is not a contract.
-import { StrictMode } from 'react';
+import { act, StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { FIXTURE_TARGETS } from '../moderators/fixtures.ts';
@@ -135,5 +135,45 @@ describe('ElectionPage', () => {
     expect(el.querySelector('[data-testid="election-page"]')!.getAttribute('data-phase')).toBe('voting');
     expect(el.querySelector('[data-testid="contest-vote-panel"]')).not.toBeNull();
     src.current = fixtureElections();
+  });
+
+  it('kept open across the end: says voting closed, and keeps reading until Platform records the winner', async () => {
+    const real = fixtureElections();
+    const T = FIXTURE_TARGETS.contested;
+    const base = await real.state(T);
+    let decided = false;
+    let dropped = false;
+    // the end passed a moment ago; the open list drops the election once read again, and the result lands two re-reads later
+    let states = 0;
+    src.current = {
+      ...real,
+      open: async () => (dropped ? [] : [{ target: T, endsAt: NOW_S * 1000 - 1000 }]),
+      state: async () => {
+        states++;
+        return decided ? { ...base, outcome: { kind: 'won', identityId: base.contenders[0]!.identityId, at: NOW_S * 1000 } } : base;
+      },
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const tick = async (ms: number) => {
+        for (let i = 0; i < 10; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(ms / 10)));
+      };
+      const { el } = await render(at(`/moderators/${T}`));
+      await tick(100);
+      const phase = () => el.querySelector('[data-testid="election-page"]')!.getAttribute('data-phase');
+      expect(phase()).toBe('closing');
+      dropped = true;
+      await tick(21_000);
+      // not in the open list any more: the end time shown stays, and so does "voting closed"
+      expect(phase()).toBe('closing');
+      expect(el.querySelector('[data-testid="election-status"]')!.textContent).toBe('Voting has closed. Platform records the winner in its next block.');
+      decided = true;
+      await tick(21_000);
+      expect(phase()).toBe('decided');
+      expect(states).toBeGreaterThanOrEqual(3);
+    } finally {
+      vi.useRealTimers();
+      src.current = fixtureElections();
+    }
   });
 });

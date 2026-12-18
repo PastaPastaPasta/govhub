@@ -77,8 +77,14 @@ function ElectionView({ target }: { target: string }) {
     let live = true;
     const t = setTimeout(() => {
       src.forget(target);
+      // the open list keeps an election only until its end: absent, the end time shown stays; listed later, a second team moved it.
+      // Every answer, even one older than what is shown, arms the next re-read until the result is recorded.
       Promise.all([src.state(target), src.open(true)]).then(
-        ([x, list]) => live && accept(x, list.find((e) => e.target === target)?.endsAt ?? null),
+        ([x, list]) => {
+          if (!live) return;
+          accept(x, list.find((e) => e.target === target)?.endsAt);
+          setRereads((n) => n + 1);
+        },
         () => live && setRereads((n) => n + 1),
       );
     }, CLOSING_REREAD_MS);

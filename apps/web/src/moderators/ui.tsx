@@ -133,7 +133,7 @@ export function statusLine(t: ElectionTiming, s: ElectionState, nowMs: number): 
     case 'closing':
       return t.teams === 1 ? 'Applications have closed. Platform seats the team in its next block.' : 'Voting has closed. Platform records the winner in its next block.';
     case 'pending':
-      return 'Teams have applied, but when voting ends could not be read.';
+      return 'Teams have applied. No result is recorded yet.';
     case 'none':
       return 'No team has applied.';
   }
