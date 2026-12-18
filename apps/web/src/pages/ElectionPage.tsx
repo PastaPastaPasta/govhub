@@ -128,7 +128,7 @@ function ElectionView({ target }: { target: string }) {
   const names = useDpnsNames(leaders);
   const nameOf = (id: string) => names.get(id) ?? shortHash(id, 5);
 
-  if (state.loading || info.loading)
+  if (state.loading || info.loading || open.loading)
     return (
       <p className="muted center pad" aria-busy="true">
         <span className="spinner" aria-hidden="true" /> Reading the election from Platform…
