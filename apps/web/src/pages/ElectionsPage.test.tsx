@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { FIXTURE_TARGETS } from '../moderators/fixtures.ts';
 import { fixtureElections } from '../moderators/source.ts';
-import { flush, render } from '../test/render.tsx';
+import { button, click, flush, render } from '../test/render.tsx';
 
 const NOW_S = Date.UTC(2026, 9, 23) / 1000;
 vi.mock('../data/fixtures.ts', () => ({ loadFixtures: async () => ({ now: NOW_S }) }));
@@ -45,7 +45,25 @@ const settle = async () => {
 };
 const cards = (el: ParentNode, scope: string) => [...el.querySelectorAll(`${scope} [data-testid="election-card"]`)].map((c) => (c as HTMLElement).dataset.target);
 
+const failingOpen = () => {
+  const real = fixtureElections();
+  let fail = true;
+  src.current = { ...real, open: async () => (fail ? Promise.reject(new Error('no node answered')) : real.open()) };
+  return () => {
+    fail = false;
+  };
+};
+
 describe('ElectionsPage', () => {
+  it('lists no past elections until it knows which are open', async () => {
+    failingOpen();
+    const { el } = await render(at('/moderators'));
+    await settle();
+    expect(el.textContent).toContain('The open elections could not be read');
+    expect(el.querySelector('[data-testid="past-elections"]')).toBeNull();
+    src.current = fixtureElections();
+  });
+
   it('lists open elections soonest first, then past ones', async () => {
     const { el } = await render(at('/moderators'));
     await settle();
@@ -103,5 +121,19 @@ describe('ElectionPage', () => {
     ({ el } = await render(at('/moderators/hello')));
     await settle();
     expect(el.querySelector('h1')!.textContent).toBe('Not a contract ID');
+  });
+
+  it('when the end time cannot be read, says so and reads it again on request', async () => {
+    const recover = failingOpen();
+    const { el } = await render(at(`/moderators/${FIXTURE_TARGETS.contested}`));
+    await settle();
+    expect(el.querySelector('[data-testid="election-page"]')!.getAttribute('data-phase')).toBe('pending');
+    expect(el.querySelector('[data-testid="contest-vote-panel"]')).toBeNull();
+    recover();
+    await click(button(el, /Try again/));
+    await settle();
+    expect(el.querySelector('[data-testid="election-page"]')!.getAttribute('data-phase')).toBe('voting');
+    expect(el.querySelector('[data-testid="contest-vote-panel"]')).not.toBeNull();
+    src.current = fixtureElections();
   });
 });

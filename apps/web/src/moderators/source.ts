@@ -31,8 +31,8 @@ export interface ElectionSource {
   readonly network: CoreNetwork;
   /** False in fixture mode: nothing is sent. */
   readonly live: boolean;
-  /** Elections with an open contest, soonest ending first. */
-  open(): Promise<OpenElection[]>;
+  /** Elections with an open contest, soonest ending first. `fresh` reads Platform again rather than the last minute's answer. */
+  open(fresh?: boolean): Promise<OpenElection[]>;
   /** Every contract whose seat was ever contested (open or decided), in id order, up to a few thousand. */
   targets(): Promise<string[]>;
   /** Teams, tallies and outcome of one election. Cached for a minute. */
@@ -143,9 +143,9 @@ export function liveElections(r: Registry): ElectionSource {
     return chartersContract;
   };
 
-  async function readOpen(): Promise<OpenElection[]> {
+  async function readOpen(fresh = false): Promise<OpenElection[]> {
     const out: OpenElection[] = [];
-    for (const { poll: p, endsAt } of await openVotePolls(r)) {
+    for (const { poll: p, endsAt } of await openVotePolls(r, fresh)) {
       if (p.contractId !== CHARTERS_CONTRACT_ID || p.documentTypeName !== ELECTION_POLL.documentTypeName || p.indexName !== ELECTION_POLL.indexName) continue;
       const target = idFromValue(p.indexValues?.[0]);
       if (target && p.indexValues?.length === 1) out.push({ target, endsAt });
@@ -227,7 +227,10 @@ export function liveElections(r: Registry): ElectionSource {
   return {
     network: r.platformNetwork,
     live: true,
-    open: () => c.open.get('open', readOpen),
+    open(fresh = false) {
+      if (fresh) c.open.delete('open');
+      return c.open.get('open', () => readOpen(fresh));
+    },
     async targets() {
       const sdk = await getSdk(r);
       const out: string[] = [];

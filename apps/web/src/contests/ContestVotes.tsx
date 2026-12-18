@@ -71,9 +71,8 @@ export function ContestVotesProvider({ children }: { children: ReactNode }) {
   const pollSource = useDecisionSource();
   const polls = useRef(pollSource);
   polls.current = pollSource;
-  const electionSource = useElectionSource();
-  const elections = useRef(electionSource);
-  elections.current = electionSource;
+  // the sender keeps the election source it started with: a vote in flight during a switch is read back where it was sent
+  const elections = useElectionSource();
   const live = contests.live;
   // what a vote is on decides where its state is dropped and its read-back is done
   const src = useMemo(
@@ -84,18 +83,18 @@ export function ContestVotesProvider({ children }: { children: ReactNode }) {
         const p = parsePollVoteKey(key);
         const target = parseElectionVoteKey(key);
         if (p) polls.current.forget(p.id);
-        else if (target) elections.current.forget(target);
+        else if (target) elections.forget(target);
         else contests.forget(key);
       },
       async readBack(v: HeldVote): Promise<Choice | null | undefined> {
         const p = parsePollVoteKey(v.label);
         if (p) return (await polls.current.votesOf(p.kind, p.id, [v.proTxHash])).get(v.proTxHash);
         const target = parseElectionVoteKey(v.label);
-        if (target) return (await elections.current.votesOf(target, [v.proTxHash])).get(v.proTxHash);
+        if (target) return (await elections.votesOf(target, [v.proTxHash])).get(v.proTxHash);
         return (await contests.votesOf(v.label, [v.proTxHash])).get(v.proTxHash);
       },
     }),
-    [contests],
+    [contests, elections],
   );
   const network = registry.platformNetwork;
   const owner = session?.identityId ?? GUEST_OWNER;

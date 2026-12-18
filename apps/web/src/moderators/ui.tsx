@@ -141,7 +141,7 @@ export function statusLine(t: ElectionTiming, s: ElectionState, nowMs: number): 
 
 /** The vote panel of one election: a team, or abstain. Platform refuses Lock here (the index takes no lock votes). */
 export function ElectionVotePanel({ target, state, endsAt, nameOf, src }: { target: string; state: ElectionState; endsAt: number | null; nameOf: (identityId: string) => string; src: ElectionSource }) {
-  const names = state.contenders.map((c) => `${c.identityId}=${nameOf(c.identityId)}`).join('\n');
+  const names = state.contenders.map((c) => `${c.identityId}=${nameOf(c.identityId)}:${c.application?.members.length ?? '-'}`).join('\n');
   const current = useCallback(
     async (mns: readonly { proTxHash: string }[]) => src.votesOf(target, mns.map((m) => m.proTxHash)),
     [src, target],

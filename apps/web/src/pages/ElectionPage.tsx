@@ -52,22 +52,33 @@ function ElectionView({ target }: { target: string }) {
     return src.state(target);
   }, [src, target, attempt]);
   const info = useAsync(() => src.info(target), [src, target, attempt]);
-  const open = useAsync(() => src.open().catch(() => []), [src, attempt]);
-  const endsAt = open.data?.find((e) => e.target === target)?.endsAt ?? null;
-  // re-reads in the background (after a vote from here, or once voting closes) replace the shown state without a spinner
-  const [fresh, setFresh] = useState<{ src: ElectionSource; s: ElectionState } | null>(null);
+  // when the open list cannot be read, the end time is unknown (not "no election"): the page says so and offers to read it again
+  const [openAttempt, setOpenAttempt] = useState(0);
+  const open = useAsync(() => src.open(openAttempt > 0), [src, attempt, openAttempt]);
+  // re-reads in the background (after a vote from here, or once voting closes) replace the shown state, and the end time with it (a
+  // second team moves the end), without a spinner
+  const [fresh, setFresh] = useState<{ src: ElectionSource; s: ElectionState; endsAt?: number | null } | null>(null);
   const [rereads, setRereads] = useState(0);
-  const s = fresh?.src === src && state.data ? fresh.s : state.data;
+  const current = fresh?.src === src && state.data ? fresh : null;
+  const s = current ? current.s : state.data;
+  const endsAt = current?.endsAt !== undefined ? current.endsAt : (open.data?.find((e) => e.target === target)?.endsAt ?? null);
   const rules = electedRules(info.data);
   const timing = electionTiming(s ?? null, endsAt, rules, nowMs);
   const phase = s ? timing.phase : null;
+  /** Shows a re-read, unless what is shown is from a later block (two re-reads can answer out of order). */
+  const accept = (x: ElectionState, end?: number | null) =>
+    setFresh((prev) => {
+      const mine = prev?.src === src ? prev : null;
+      if (mine && mine.s.height !== null && x.height !== null && x.height < mine.s.height) return prev;
+      return { src, s: x, endsAt: end !== undefined ? end : mine?.endsAt };
+    });
   useEffect(() => {
     if (phase !== 'closing') return;
     let live = true;
     const t = setTimeout(() => {
       src.forget(target);
-      src.state(target).then(
-        (x) => live && setFresh({ src, s: x }),
+      Promise.all([src.state(target), src.open(true)]).then(
+        ([x, list]) => live && accept(x, list.find((e) => e.target === target)?.endsAt ?? null),
         () => live && setRereads((n) => n + 1),
       );
     }, CLOSING_REREAD_MS);
@@ -75,6 +86,7 @@ function ElectionView({ target }: { target: string }) {
       live = false;
       clearTimeout(t);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, src, target, fresh, rereads]);
   const sentHere = useContestVotes().held.filter((v) => v.label === electionVoteKey(target) && v.status === 'sent').length;
   const shownHeight = useRef<number | null>(null);
@@ -83,17 +95,19 @@ function ElectionView({ target }: { target: string }) {
     if (!sentHere) return;
     let live = true;
     let t: ReturnType<typeof setTimeout> | undefined;
-    // the vote is in a block newer than what is shown: a node that answers from that same height has not applied it yet, so ask again
+    // the vote is in a block newer than what is shown: a node that answers from that same height (or not at all) has not shown it yet,
+    // so ask again, a few times
     const before = shownHeight.current;
     const read = (tries: number) => {
+      const again = () => tries < AFTER_VOTE_TRIES && (t = setTimeout(() => read(tries + 1), AFTER_VOTE_RETRY_MS));
       src.forget(target);
       src.state(target).then(
         (x) => {
           if (!live) return;
-          if (before !== null && x.height !== null && x.height <= before && tries < AFTER_VOTE_TRIES) t = setTimeout(() => read(tries + 1), AFTER_VOTE_RETRY_MS);
-          else setFresh({ src, s: x });
+          if (before !== null && x.height !== null && x.height <= before && again()) return;
+          accept(x);
         },
-        () => {},
+        () => live && again(),
       );
     };
     read(1);
@@ -101,6 +115,7 @@ function ElectionView({ target }: { target: string }) {
       live = false;
       clearTimeout(t);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentHere, src, target]);
   const seated = useAsync(() => (phase === 'decided' ? src.seated(target).catch(() => null) : Promise.resolve(null)), [src, target, phase]);
   const leaders = s?.contenders.map((c) => c.identityId) ?? [];
@@ -140,6 +155,14 @@ function ElectionView({ target }: { target: string }) {
               <p className={`c-status c-status-${timing.phase === 'decided' || timing.phase === 'ended' ? 'decided' : timing.phase === 'closing' ? 'closing' : 'open'}`} data-testid="election-status">
                 {statusLine(timing, s, nowMs)}
               </p>
+              {open.error && timing.phase === 'pending' && (
+                <p className="small" role="alert">
+                  <span className="error">When voting ends could not be read: {open.error}</span>{' '}
+                  <button type="button" className="linkish" onClick={() => setOpenAttempt((n) => n + 1)} data-testid="election-open-retry">
+                    Try again
+                  </button>
+                </p>
+              )}
               {s.contenders.length > 1 && <BallotBar state={s} />}
               <ol className="c-choices" data-testid="teams">
                 {s.contenders.map((c, i) => (

@@ -56,7 +56,8 @@ export function ElectionsPage() {
         </div>
       )}
 
-      <PastElections openTargets={openTargets} nowMs={nowMs} />
+      {/* until the open ones are known, an open election would be listed as a past one */}
+      {openTargets && <PastElections openTargets={openTargets} nowMs={nowMs} />}
     </section>
   );
 }
@@ -102,18 +103,18 @@ function GoToContract() {
   );
 }
 
-function PastElections({ openTargets, nowMs }: { openTargets: ReadonlySet<string> | null; nowMs: number }) {
+function PastElections({ openTargets, nowMs }: { openTargets: ReadonlySet<string>; nowMs: number }) {
   const src = useElectionSource();
   const [attempt, setAttempt] = useState(0);
   const all = useAsync(() => src.targets(), [src, attempt]);
-  const targets = useMemo(() => (all.data ?? []).filter((t) => !openTargets?.has(t)), [all.data, openTargets]);
+  const targets = useMemo(() => (all.data ?? []).filter((t) => !openTargets.has(t)), [all.data, openTargets]);
   const { count, sentinel } = useReveal(targets.length, 20);
   const revealed = useMemo(() => targets.slice(0, count), [targets, count]);
   const states = useContestStates<ElectionState>(src, revealed);
   return (
     <>
       <h2 className="contests-h2">
-        Past elections{all.data && openTargets && <span className="count">{formatInt(targets.length)}</span>}
+        Past elections{all.data && <span className="count">{formatInt(targets.length)}</span>}
       </h2>
       {all.loading ? (
         <p className="muted small center" aria-busy="true">
