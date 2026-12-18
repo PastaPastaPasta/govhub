@@ -123,9 +123,9 @@ const codeOf = (e: unknown): number | null => {
 
 /**
  * Platform's answer to a vote, in words (consensus errors 40300-40308, 40204 for the nonce, 20002 for the signature). `on` names what
- * was voted on: a username contest ('name') or a masternode poll ('poll').
+ * was voted on: a username contest ('name'), a masternode poll ('poll') or a moderator election ('election').
  */
-export function classifySendError(e: unknown, on: 'name' | 'poll' = 'name'): SendOutcome {
+export function classifySendError(e: unknown, on: 'name' | 'poll' | 'election' = 'name'): SendOutcome {
   const code = codeOf(e);
   const msg = errText(e);
   switch (code) {

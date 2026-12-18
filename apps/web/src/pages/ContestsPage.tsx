@@ -21,12 +21,18 @@ const sourceKey = (src: ContestSource): number => {
   return n;
 };
 
+/** What useContestStates reads from: a contest source, or another source of the same shape (moderator elections). */
+interface StateReader<S> {
+  state(label: string): Promise<S>;
+  peek(label: string): S | undefined;
+}
+
 /** States of these contests, read a few at a time in the given order (cached ones at once). A failed read is 'error'. */
-export function useContestStates(src: ContestSource, labels: readonly string[]): ReadonlyMap<string, StateEntry> {
-  const [data, setData] = useState<{ src: ContestSource; states: ReadonlyMap<string, StateEntry> }>(() => ({ src, states: new Map() }));
+export function useContestStates<S = ContestState>(src: StateReader<S>, labels: readonly string[]): ReadonlyMap<string, S | 'error' | undefined> {
+  const [data, setData] = useState<{ src: StateReader<S>; states: ReadonlyMap<string, S | 'error' | undefined> }>(() => ({ src, states: new Map() }));
   if (data.src !== src) setData({ src, states: new Map() });
   // one runner per source: a read that lands after the labels changed still counts (it is never asked twice)
-  const runner = useRef<{ src: ContestSource; asked: Set<string>; queue: string[]; running: number } | null>(null);
+  const runner = useRef<{ src: StateReader<S>; asked: Set<string>; queue: string[]; running: number } | null>(null);
   if (runner.current?.src !== src) runner.current = { src, asked: new Set(), queue: [], running: 0 };
   const mounted = useRef(true);
   useEffect(() => {
@@ -38,7 +44,7 @@ export function useContestStates(src: ContestSource, labels: readonly string[]):
   const key = labels.join('\n');
   useEffect(() => {
     const r = runner.current!;
-    const put = (label: string, v: ContestState | 'error') => {
+    const put = (label: string, v: S | 'error') => {
       if (mounted.current && runner.current === r) setData((d) => (d.src === r.src ? { src: d.src, states: new Map(d.states).set(label, v) } : d));
     };
     const pump = () => {

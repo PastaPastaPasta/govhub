@@ -59,19 +59,22 @@ describe('liveContests', () => {
     expect((await liveContests(r).open()).map((c) => c.label)).toEqual(['late']);
   });
 
-  it('reads a voter\'s abstain or lock from its votes, each with its vote count', async () => {
-    const voter = 'Voter1111111111111111111111111111111111111';
+  it('reads a masternode\'s abstain or lock from its votes, which Platform keys by its proTxHash', async () => {
+    const pro = '0e5ed7d2e33f2e0b221648c3f99735afd6762270ff6a35978df389a7f82976d9';
     const vote = (label: string, $type: string) => ({ voteCount: 1, resourceVote: { toJSON: () => ({ votePoll: { contractId: DPNS_CONTRACT_ID, indexValues: ['dash', label] }, resourceVoteChoice: { $type } }) } });
+    const identityVotes = vi.fn(async () => ({ data: new Map([['a', vote('other', 'abstain')], ['b', vote('mine', 'lock')]]), metadata: {} }));
     fake.sdk = {
       version: () => 15,
       contracts: { fetch: async () => undefined },
       voting: {
         contestedResourceVoteStateWithProof: async () => ({ data: { contenders: [], abstainVoteTally: 1, lockVoteTally: 1 }, metadata: {} }),
-        contestedResourceIdentityVotesWithProof: async () => ({ data: new Map([['a', vote('other', 'abstain')], ['b', vote('mine', 'lock')]]), metadata: {} }),
+        contestedResourceIdentityVotesWithProof: identityVotes,
       },
     };
     const r = { ...registry, platform: { trusted: true, addresses: [`t${Math.random()}`] } } as Registry;
-    expect((await liveContests(r).votesOf('mine', [voter])).get(voter)).toEqual({ kind: 'lock' });
+    expect((await liveContests(r).votesOf('mine', [pro])).get(pro)).toEqual({ kind: 'lock' });
+    // the proTxHash in Core's byte order, as base58 (read live on testnet, 2026-12-18)
+    expect(identityVotes).toHaveBeenCalledWith(expect.objectContaining({ identityId: 'y6b5CARhCpAuiNjVphaDdRg6NNjKc2JJrX7QEjcvokk' }));
   });
 
   it('pages names from the last entry Platform returned', async () => {
@@ -107,5 +110,20 @@ describe('liveContests', () => {
     fake.sdk = { voting: { votePollsByEndDateWithProof: q } };
     const r = { ...registry, platform: { trusted: true, addresses: [`t${Math.random()}`] } } as Registry;
     expect((await liveContests(r).open()).map((c) => c.label)).toEqual(['after']);
+  });
+
+  it('matches the voters Platform lists for a contender by their proTxHash', async () => {
+    const pro = '0e5ed7d2e33f2e0b221648c3f99735afd6762270ff6a35978df389a7f82976d9';
+    const other = '6cca50b04c9816b07a8a831ebec34866f1f0fe836047890dce4f1c46f9e8a3c0';
+    fake.sdk = {
+      version: () => 15,
+      contracts: { fetch: async () => undefined },
+      voting: { contestedResourceVoteStateWithProof: async () => ({ data: { contenders: [{ identityId: 'Alice', voteTally: 1 }], abstainVoteTally: 0, lockVoteTally: 0 }, metadata: {} }) },
+      group: { contestedResourceVotersForIdentityWithProof: async () => ({ data: ['y6b5CARhCpAuiNjVphaDdRg6NNjKc2JJrX7QEjcvokk'], metadata: {} }) },
+    };
+    const r = { ...registry, platform: { trusted: true, addresses: [`t${Math.random()}`] } } as Registry;
+    const got = await liveContests(r).votesOf('mine', [pro, other]);
+    expect(got.get(pro)).toEqual({ kind: 'contender', identityId: 'Alice' });
+    expect(got.get(other)).toBeNull();
   });
 });

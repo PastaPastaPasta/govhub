@@ -33,6 +33,9 @@ const NewProposalPage = retryLazy(() => import('./pages/NewProposalPage.tsx').th
 const ContestsPage = retryLazy(() => import('./pages/ContestsPage.tsx').then((m) => ({ default: m.ContestsPage })));
 const ContestPage = retryLazy(() => import('./pages/ContestPage.tsx').then((m) => ({ default: m.ContestPage })));
 // Masternode polls: loaded when /polls is opened.
+// Moderator elections: loaded when /moderators is opened.
+const ElectionsPage = retryLazy(() => import('./pages/ElectionsPage.tsx').then((m) => ({ default: m.ElectionsPage })));
+const ElectionPage = retryLazy(() => import('./pages/ElectionPage.tsx').then((m) => ({ default: m.ElectionPage })));
 const PollsPage = retryLazy(() => import('./pages/PollsPage.tsx').then((m) => ({ default: m.PollsPage })));
 const PollPage = retryLazy(() => import('./pages/PollPage.tsx').then((m) => ({ default: m.PollPage })));
 const NewPollPage = retryLazy(() => import('./pages/NewPollPage.tsx').then((m) => ({ default: m.NewPollPage })));
@@ -95,6 +98,10 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="names">
                   <Route index element={<Suspense fallback={<p className="page-narrow muted">Loading…</p>}><ContestsPage /></Suspense>} />
                   <Route path=":label" element={<Suspense fallback={<p className="page-narrow muted">Loading…</p>}><ContestPage /></Suspense>} />
+                </Route>
+                <Route path="moderators">
+                  <Route index element={<Suspense fallback={<p className="page-narrow muted">Loading…</p>}><ElectionsPage /></Suspense>} />
+                  <Route path=":target" element={<Suspense fallback={<p className="page-narrow muted">Loading…</p>}><ElectionPage /></Suspense>} />
                 </Route>
                 <Route path="polls">
                   <Route index element={<Suspense fallback={<p className="page-narrow muted">Loading…</p>}><PollsPage /></Suspense>} />

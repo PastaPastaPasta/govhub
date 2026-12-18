@@ -62,7 +62,7 @@ beforeEach(() => {
   hold.src = {
     live: true,
     // MN2 already votes Lock; MN1 has not voted
-    votesOf: vi.fn(async () => new Map([[V1, null], [V2, { kind: 'lock' }]])),
+    votesOf: vi.fn(async () => new Map([[PRO1, null], [PRO2, { kind: 'lock' }]])),
     nonceOf: vi.fn(async (v: string) => (v === V1 ? 4n : 9n)),
   };
 });

@@ -108,14 +108,14 @@ describe('the contest vote sender', () => {
   });
 
   it('after a used nonce, reads the vote back: counted when it is this choice, else says so', async () => {
-    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['V1', { kind: 'lock' as const }]])) });
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['p1', { kind: 'lock' as const }]])) });
     let r = await mount();
     await act(async () => api.add([vote({ id: 'a' })]));
     await wait();
     expect(api.held.find((x) => x.id === 'a')!.status).toBe('sent');
     await r.unmount();
     localStorage.clear();
-    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['V1', { kind: 'abstain' as const }]])) });
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['p1', { kind: 'abstain' as const }]])) });
     r = await mount();
     await act(async () => api.add([vote({ id: 'b' })]));
     await wait();
@@ -224,7 +224,7 @@ describe('the contest vote sender', () => {
   });
 
   it('after AlreadyExists, a read-back that does not see the vote yet checks again (it may still be in the mempool)', async () => {
-    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: -1, kind: 16, name: 'AlreadyExists', message: 'exists' })), votesOf: vi.fn(async () => new Map([['V1', null]])) });
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: -1, kind: 16, name: 'AlreadyExists', message: 'exists' })), votesOf: vi.fn(async () => new Map([['p1', null]])) });
     const r = await mount();
     await act(async () => api.add([vote({ id: 'a' })]));
     await wait();

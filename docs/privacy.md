@@ -54,7 +54,7 @@ If you use a passkey, the encrypted copy of your keys is stored on Dash Platform
 
 ### Masternode votes on Platform
 
-A masternode vote on a contested username or a masternode poll is signed in your browser and sent straight to Dash Platform. No govhub server
+A masternode vote on a contested username, a masternode poll or a moderator election is signed in your browser and sent straight to Dash Platform. No govhub server
 is involved, so there is no relay to hold a vote until later. "Spread out" therefore keeps the signed votes in this
 browser's local storage, unencrypted, until each one's time comes, and sends them from whichever govhub tab is open then.
 They are kept there even after you sign out, and removed as soon as they are sent or cancelled. Someone with access to

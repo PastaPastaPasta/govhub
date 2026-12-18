@@ -319,6 +319,7 @@ export function Layout() {
   const create = loc.pathname.startsWith('/create');
   const names = loc.pathname.startsWith('/names');
   const polls = loc.pathname.startsWith('/polls');
+  const moderators = loc.pathname.startsWith('/moderators');
   return (
     <div className="shell">
       <a className="skip" href="#main">
@@ -344,6 +345,9 @@ export function Layout() {
             </Link>
             <Link to="/polls" className={polls ? 'active' : undefined} aria-current={polls ? 'page' : undefined} data-testid="nav-polls">
               Polls
+            </Link>
+            <Link to="/moderators" className={moderators ? 'active' : undefined} aria-current={moderators ? 'page' : undefined} data-testid="nav-moderators">
+              Moderators
             </Link>
             <Link to="/masternodes" className={masternodes ? 'active' : undefined} aria-current={masternodes ? 'page' : undefined}>
               <span className="nav-more">My masternodes</span>

@@ -107,6 +107,18 @@ export function AboutPage() {
         voting keys, from the browser straight to Platform. Polls come with Platform 5.1; until a network runs it, the page says so and keeps checking.
       </p>
 
+      <h2>Moderator elections</h2>
+      <p>
+        An app on Dash Platform can let masternodes choose its moderators. A team applies for the app’s moderator seat; if another team applies before
+        applications close, masternodes vote between them, and the team with the most votes is seated. A team that applies alone is seated without a vote. The{' '}
+        <Link to="/moderators">Moderators</Link> page lists the elections open now and the ones decided before, with each team’s members, charter and tally.
+        Teams form and apply in the app itself.
+      </p>
+      <p>
+        Your browser reads the elections from Dash Platform and checks the network’s proofs. Masternode owners vote as on usernames, with their voting keys,
+        from the browser straight to Platform.
+      </p>
+
       <h2>Your account</h2>
       <p>
         A govhub account is a Dash Platform identity, so it isn’t stored by us. You sign in with its recovery phrase, a private key, or a passkey. Your phrase and
