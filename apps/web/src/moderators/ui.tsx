@@ -54,7 +54,8 @@ export function leadText(s: ElectionState, phase: ElectionPhase): string {
   if (phase === 'decided') {
     const o = s.outcome;
     const w = o?.kind === 'won' ? s.contenders.find((c) => c.identityId === o.identityId) : undefined;
-    return w && s.total ? `Won with ${percent(w.votes, s.total)} of the votes` : 'Won';
+    if (w && s.total) return `Won with ${percent(w.votes, s.total)} of the votes`;
+    return s.contenders.length === 1 ? 'Seated without a vote' : 'Won with no votes cast';
   }
   if (s.contenders.length === 1) return 'Seated without a vote if no other team applies';
   if (s.total === 0) return 'No votes yet';

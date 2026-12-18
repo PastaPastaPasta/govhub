@@ -82,7 +82,9 @@ export function toTargetInfo(json: unknown): TargetInfo {
       },
     };
   } else if (moderators) moderation = { kind: 'other' };
-  return { exists: true, ownerId: typeof j?.ownerId === 'string' ? j.ownerId : null, createdAt: count(j?.createdAt) || null, moderation };
+  // system contracts have no owner: their ownerId is 32 zero bytes
+  const ownerId = typeof j?.ownerId === 'string' && !/^1+$/.test(j.ownerId) ? j.ownerId : null;
+  return { exists: true, ownerId, createdAt: count(j?.createdAt) || null, moderation };
 }
 
 /**

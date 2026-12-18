@@ -50,6 +50,8 @@ describe('toTargetInfo', () => {
     expect(applicationsOpenAt(elected)).toBeNull();
     expect(toTargetInfo({ config: { moderation: { moderators: { $type: 'contractOwner' } } } })).toMatchObject({ moderation: { kind: 'other' } });
     expect(toTargetInfo({ config: {} })).toMatchObject({ moderation: { kind: 'none' } });
+    // a system contract's owner is 32 zero bytes: nobody
+    expect(toTargetInfo({ ownerId: '11111111111111111111111111111111', config: {} })).toMatchObject({ ownerId: null });
   });
   it('a delay on a contract with no recorded creation time never passes', () => {
     expect(applicationsOpenAt(toTargetInfo({ config: { moderation: { moderators: { $type: 'elected', electionDelay: 60 } } } }))).toBe(Number.POSITIVE_INFINITY);
