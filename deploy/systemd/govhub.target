@@ -1,0 +1,8 @@
+[Unit]
+Description=govhub native deployment
+Requires=govhub-dashd.service govhub-bridge.service
+After=network-online.target
+Wants=network-online.target
+
+[Install]
+WantedBy=multi-user.target

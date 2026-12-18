@@ -1,7 +1,7 @@
 # Running a govhub backend
 
 This directory is the reference deployment: a Dash Core node (`dashd`) plus the govhub **bridge**,
-started with `docker compose up`. Anyone can run one. The frontend treats every bridge as
+started either as native Linux services or with `docker compose`. Anyone can run one. The frontend treats every bridge as
 replaceable (PLAN section 1.1), so a third-party bridge is a first-class deployment, not a fork.
 
 ```
@@ -26,19 +26,20 @@ What a backend you run is trusted with, what the app checks behind it, and what 
 ## Contents
 
 1. [Quick start](#1-quick-start)
-2. [Files](#2-files)
-3. [Hardware, disk and sync time](#3-hardware-disk-and-sync-time)
-4. [Seeding a node from existing data](#4-seeding-a-node-from-existing-data)
-5. [Platform identity and contract (publishing)](#5-platform-identity-and-contract-publishing)
-6. [Backups](#6-backups)
-7. [Upgrades and governance resync](#7-upgrades-and-governance-resync)
-8. [Security](#8-security)
-9. [Bridge contract (what the bridge image must do)](#9-bridge-contract)
-10. [Troubleshooting](#10-troubleshooting)
-11. [Publishing the API: Cloudflare Tunnel or Caddy](#11-publishing-the-api-cloudflare-tunnel-or-caddy) (11.3: one tunnel for two stacks)
-12. [Unprivileged LXC (Proxmox)](#12-unprivileged-lxc-proxmox)
-13. [Reference deployment (R730)](#13-reference-deployment-r730)
-14. [The web app: gov.dashhq.org](#14-the-web-app-govdashhqorg)
+2. [Native Linux installation (systemd + Apache)](#native-linux-installation-systemd--apache)
+3. [Files](#2-files)
+4. [Hardware, disk and sync time](#3-hardware-disk-and-sync-time)
+5. [Seeding a node from existing data](#4-seeding-a-node-from-existing-data)
+6. [Platform identity and contract (publishing)](#5-platform-identity-and-contract-publishing)
+7. [Backups](#6-backups)
+8. [Upgrades and governance resync](#7-upgrades-and-governance-resync)
+9. [Security](#8-security)
+10. [Bridge contract (what the bridge image must do)](#9-bridge-contract)
+11. [Troubleshooting](#10-troubleshooting)
+12. [Publishing the API: Cloudflare Tunnel or Caddy](#11-publishing-the-api-cloudflare-tunnel-or-caddy) (11.3: one tunnel for two stacks)
+13. [Unprivileged LXC (Proxmox)](#12-unprivileged-lxc-proxmox)
+14. [Reference deployment (R730)](#13-reference-deployment-r730)
+15. [The web app: gov.dashhq.org](#14-the-web-app-govdashhqorg)
 
 ## 1. Quick start
 
@@ -79,6 +80,85 @@ Both tags are multi-arch (amd64 and arm64; checked with `docker manifest inspect
 upgrade is a decision (section 7), so there is no `latest`. Off regtest the node runs with the
 wallet disabled (the bridge needs none); `DASHD_EXTRA_ARGS=-disablewallet=0` turns it back on.
 
+
+### Native Linux quick start
+
+The Docker-free path is the simpler option on a Linux server. It uses the distribution's systemd
+and Apache packages, runs every process as the unprivileged `govhub` account, and keeps Dash Core's
+RPC and ZMQ listeners on loopback. Install Dash Core first so `dashd` and `dash-cli` are on `PATH`,
+then install Node.js 22.18 or newer and Apache (`apache2` on Debian or `httpd` on Fedora):
+
+```sh
+sudo deploy/scripts/install-systemd.sh --network testnet --domain gov.example.org
+sudo systemctl status govhub.target govhub-dashd govhub-bridge
+curl http://127.0.0.1/v1/status
+```
+
+The installer runs `npm ci --omit=dev` in the checkout, creates `/var/lib/govhub` for Core and
+SQLite state, creates `/etc/govhub` for configuration and 0600 secrets, and enables
+`govhub-dashd.service` and `govhub-bridge.service`. It does not download or install Dash Core.
+Use `--tls-cert FILE --tls-key FILE` to make Apache redirect HTTP to HTTPS and serve an existing
+certificate. A public deployment must use HTTPS because the web app needs a secure context for
+WebAuthn and `crypto.subtle`.
+
+Optional services are installed without changing the default bridge deployment:
+
+```sh
+sudo deploy/scripts/install-systemd.sh --enable-relay --enable-issuer --domain gov.example.org
+sudoedit /etc/govhub/relay.env /etc/govhub/issuer.env
+sudo systemctl enable --now govhub-relay govhub-issuer
+```
+
+The relay and issuer stay on loopback. Give each its own Apache virtual host and hostname when
+publishing them. The bridge vhost allows the bridge's documented `POST /v1/quorum-proof` request
+and rejects all other write methods. Apache request logs are discarded, so inspect service errors
+with `journalctl` instead. Run `deploy/scripts/backup-systemd.sh` from a root timer or cron job to
+take an online SQLite backup with retention.
+
+The native and Compose paths are independent. Do not point both at the same data directory or
+bind the same ports. The native path deliberately has no Docker dependency.
+
+## Native Linux installation (systemd + Apache)
+
+`scripts/install-systemd.sh` is idempotent. It keeps an existing `/etc/govhub/govhub.env` and
+secret files, so changing the source checkout or rerunning the installer does not overwrite
+operator configuration. Use `--no-start` to stage units and Apache configuration for a maintenance
+window. For a fresh activation, run `systemctl daemon-reload`, `systemctl enable --now govhub.target`,
+and `systemctl reload apache2` yourself. When updating an existing deployment, restart the affected
+units after the reload, for example `systemctl restart govhub-dashd govhub-bridge`, and restart
+`govhub-relay` or `govhub-issuer` when those units changed.
+
+### Native layout
+
+| Path | Purpose |
+|---|---|
+| `/opt/govhub` | symlink to the checked-out source tree used by systemd |
+| `/etc/govhub/govhub.env` | non-secret service configuration |
+| `/etc/govhub/secrets/` | RPC password, bridge identity, and issuer secrets, mode 0700 |
+| `/etc/govhub/relay.env`, `/etc/govhub/issuer.env` | optional service configuration |
+| `/var/lib/govhub/dashd` | Dash Core datadir |
+| `/var/lib/govhub/{bridge,relay,issuer}` | SQLite state |
+| `/etc/systemd/system/govhub-*.service` | generated service units |
+| `/etc/apache2/sites-available/govhub.conf` | generated Apache delivery config |
+
+The service units use `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp=true`, and
+`NoNewPrivileges=true`. Only the service's data directory is writable. `govhub-dashd.service`
+receives SIGINT and has a three-minute stop timeout so Core can flush chainstate cleanly.
+
+To upgrade the application, check out the desired commit, run `npm ci --omit=dev`, and restart the
+units. Keep the SQLite files and `/etc/govhub/secrets` across upgrades:
+
+```sh
+cd /opt/govhub
+sudo -u govhub npm ci --omit=dev --no-audit --no-fund
+sudo systemctl restart govhub-bridge
+```
+
+Dash Core upgrades remain an operator decision. Stop `govhub-dashd` before replacing its binary and
+start it again before restarting the bridge. Check sync and the service health with
+`dash-cli -datadir=/var/lib/govhub/dashd -conf=/var/lib/govhub/dashd/dash.conf getblockchaininfo`
+and `curl http://127.0.0.1/v1/status`.
+
 ## 2. Files
 
 | File | Purpose |
@@ -99,6 +179,10 @@ wallet disabled (the bridge needs none); `DASHD_EXTRA_ARGS=-disablewallet=0` tur
 | `scripts/backup.sh` | online backup of the bridge archive with retention (sections 6 and 13) |
 | `scripts/health-alert.sh` | notifies when a container turns unhealthy and when that ends (section 13) |
 | `scripts/smoke-regtest.sh` | end-to-end regtest test |
+| `scripts/install-systemd.sh` | Docker-free native installer for systemd and Apache |
+| `scripts/backup-systemd.sh` | online backup for a native systemd deployment |
+| `systemd/` | service units, the native Dash Core wrapper, and environment templates |
+| `apache/govhub.conf.template` | Apache reverse-proxy template used by the native installer |
 
 Choosing a network means choosing which files are layered. `COMPOSE_FILE` in `.env` does it, and
 `init.sh --network` writes it:

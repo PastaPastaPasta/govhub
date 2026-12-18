@@ -1,0 +1,25 @@
+[Unit]
+Description=govhub bridge archive and read-only API
+Documentation=https://github.com/PastaPastaPasta/govhub/tree/main/services/bridge
+Requires=govhub-dashd.service
+After=govhub-dashd.service
+
+[Service]
+Type=simple
+User=govhub
+Group=govhub
+EnvironmentFile=@ETC_DIR@/govhub.env
+WorkingDirectory=/opt/govhub
+ExecStart=/usr/bin/node services/bridge/bin/bridge.mjs run
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@DATA_DIR@/bridge
+ReadOnlyPaths=/opt/govhub
+
+[Install]
+WantedBy=govhub.target
