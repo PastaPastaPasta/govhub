@@ -32,10 +32,10 @@ const NewProposalPage = retryLazy(() => import('./pages/NewProposalPage.tsx').th
 // Username contests: loaded when /names is opened.
 const ContestsPage = retryLazy(() => import('./pages/ContestsPage.tsx').then((m) => ({ default: m.ContestsPage })));
 const ContestPage = retryLazy(() => import('./pages/ContestPage.tsx').then((m) => ({ default: m.ContestPage })));
-// Masternode polls: loaded when /polls is opened.
 // Moderator elections: loaded when /moderators is opened.
 const ElectionsPage = retryLazy(() => import('./pages/ElectionsPage.tsx').then((m) => ({ default: m.ElectionsPage })));
 const ElectionPage = retryLazy(() => import('./pages/ElectionPage.tsx').then((m) => ({ default: m.ElectionPage })));
+// Masternode polls: loaded when /polls is opened.
 const PollsPage = retryLazy(() => import('./pages/PollsPage.tsx').then((m) => ({ default: m.PollsPage })));
 const PollPage = retryLazy(() => import('./pages/PollPage.tsx').then((m) => ({ default: m.PollPage })));
 const NewPollPage = retryLazy(() => import('./pages/NewPollPage.tsx').then((m) => ({ default: m.NewPollPage })));

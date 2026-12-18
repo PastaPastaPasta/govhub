@@ -43,7 +43,7 @@ export interface VoteOption {
 
 /** What one vote panel votes on. Its functions must be stable (memoized): they are read again when they change. */
 export interface VoteTarget {
-  /** the held-vote key (held.ts `label`): a contest's label, or a poll's key */
+  /** the held-vote key (held.ts `label`): a contest's label, a poll's key or an election's */
   key: string;
   /** what a profile with different Core and Platform networks cannot vote on */
   things: string;

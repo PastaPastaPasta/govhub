@@ -31,8 +31,8 @@ export const electionHref = (target: string) => `/moderators/${encodeURIComponen
 export const electionVoteKey = (target: string): string => `mod:${target}`;
 
 export function parseElectionVoteKey(key: string): string | null {
-  const m = /^mod:([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(key);
-  return m && isContractId(m[1]!) ? m[1]! : null;
+  const target = key.startsWith('mod:') ? key.slice(4) : '';
+  return isContractId(target) ? target : null;
 }
 
 /** One week: the window an elected declaration gets when it leaves one out. */
@@ -54,6 +54,9 @@ export type Moderation = { kind: 'elected'; rules: ElectedRules } | { kind: 'oth
 
 /** What an election page needs of its target contract. `exists: false` when Platform has no such contract. */
 export type TargetInfo = { exists: false } | { exists: true; ownerId: string | null; createdAt: number | null; moderation: Moderation };
+
+/** The rules of a contract that elects its moderators; null for any other (or none, or one not read yet). */
+export const electedRules = (info: TargetInfo | undefined): ElectedRules | null => (info?.exists && info.moderation.kind === 'elected' ? info.moderation.rules : null);
 
 const record = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 
@@ -134,8 +137,9 @@ export interface Charter {
  * - closing: voting ended; Platform records the result in its next block
  * - pending: teams applied, but the end time is not known (the open list could not be read or does not have it)
  * - decided: a team won the seat
+ * - ended: Platform recorded a result without a winner
  */
-export type ElectionPhase = 'none' | 'applying' | 'contested' | 'voting' | 'closing' | 'pending' | 'decided';
+export type ElectionPhase = 'none' | 'applying' | 'contested' | 'voting' | 'closing' | 'pending' | 'decided' | 'ended';
 
 export interface ElectionTiming {
   phase: ElectionPhase;
@@ -143,6 +147,8 @@ export interface ElectionTiming {
   endsAt: number | null;
   /** ms: when new teams can no longer apply, for a contest with two or more teams and known rules */
   joinClosesAt: number | null;
+  /** how many teams applied */
+  teams: number;
 }
 
 /**
@@ -150,14 +156,15 @@ export interface ElectionTiming {
  * with two or more teams the join window closes one vote window before the end.
  */
 export function electionTiming(state: Pick<ElectionState, 'contenders' | 'outcome'> | null, endsAt: number | null, rules: ElectedRules | null, nowMs: number): ElectionTiming {
-  if (state?.outcome) return { phase: 'decided', endsAt: null, joinClosesAt: null };
   const teams = state?.contenders.length ?? 0;
-  if (teams === 0) return { phase: 'none', endsAt: null, joinClosesAt: null };
-  if (endsAt === null) return { phase: 'pending', endsAt: null, joinClosesAt: null };
-  if (endsAt <= nowMs) return { phase: 'closing', endsAt, joinClosesAt: null };
-  if (teams === 1) return { phase: 'applying', endsAt, joinClosesAt: endsAt };
+  const at = (phase: ElectionPhase, end: number | null = null, joinClosesAt: number | null = null): ElectionTiming => ({ phase, endsAt: end, joinClosesAt, teams });
+  if (state?.outcome) return at(state.outcome.kind === 'won' ? 'decided' : 'ended');
+  if (teams === 0) return at('none');
+  if (endsAt === null) return at('pending');
+  if (endsAt <= nowMs) return at('closing', endsAt);
+  if (teams === 1) return at('applying', endsAt, endsAt);
   const joinClosesAt = rules ? endsAt - rules.voteWindowS * 1000 : null;
-  return { phase: joinClosesAt !== null && nowMs < joinClosesAt ? 'contested' : 'voting', endsAt, joinClosesAt };
+  return at(joinClosesAt !== null && nowMs < joinClosesAt ? 'contested' : 'voting', endsAt, joinClosesAt);
 }
 
 /** Whether masternodes vote in this phase: only once two teams compete (a sole team needs no vote). */

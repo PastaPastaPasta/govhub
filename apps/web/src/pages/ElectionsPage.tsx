@@ -21,6 +21,7 @@ export function ElectionsPage() {
     src,
     useMemo(() => still.map((e) => e.target), [still]),
   );
+  const openTargets = useMemo(() => (open.data ? new Set(still.map((e) => e.target)) : null), [open.data, still]);
 
   return (
     <section aria-labelledby="mod-title" className="list-section contests elections">
@@ -55,7 +56,7 @@ export function ElectionsPage() {
         </div>
       )}
 
-      <PastElections openTargets={open.data ? new Set(still.map((e) => e.target)) : null} nowMs={nowMs} />
+      <PastElections openTargets={openTargets} nowMs={nowMs} />
     </section>
   );
 }

@@ -170,12 +170,14 @@ export function liveElections(r: Registry): ElectionSource {
       let application: Application | null = null;
       // the team's application, decoded by the SDK against the charters contract (a decided contest no longer carries it)
       if (contract && x.serializedDocument) {
+        let doc: unknown;
         try {
-          const doc = mod.Document.fromBytes(x.serializedDocument, contract as never, ELECTION_POLL.documentTypeName, version);
+          doc = mod.Document.fromBytes(x.serializedDocument, contract as never, ELECTION_POLL.documentTypeName, version);
           application = toApplication(jsonOf(doc));
-          free(doc);
         } catch {
           // undecodable: the team is shown by its leader only
+        } finally {
+          free(doc);
         }
       }
       contenders.push({ identityId, votes: num(x.voteTally) ?? 0, ...(application ? { application } : {}) });
@@ -210,6 +212,7 @@ export function liveElections(r: Registry): ElectionSource {
         const j = jsonOf(d, sdk.version());
         const rid = idFromValue(j?.$id);
         if (rid && j) byId.set(rid, { code: typeof j.code === 'string' ? j.code : '', label: typeof j.label === 'string' ? j.label : '' });
+        free(d);
       }
       for (const rid of reasonIds) {
         const x = byId.get(rid);
@@ -218,6 +221,8 @@ export function liveElections(r: Registry): ElectionSource {
     }
     return { ...rest, reasons, missingReasons: reasonIds.length - reasons.length };
   }
+
+  const state = (target: string) => c.state.get(target, () => readState(target));
 
   return {
     network: r.platformNetwork,
@@ -237,7 +242,7 @@ export function liveElections(r: Registry): ElectionSource {
       }
       return out;
     },
-    state: (target) => c.state.get(target, () => readState(target)),
+    state,
     peek: (target) => c.state.peek(target),
     forget: (target) => c.state.delete(target),
     info: (target) =>
@@ -256,21 +261,33 @@ export function liveElections(r: Registry): ElectionSource {
       const team = await sdk.moderationCharters.team(target);
       if (!team) return null;
       try {
-        return { leaderId: team.leaderId.toString(), submittedCharterId: team.submittedCharterId.toString(), members: team.members.map(String) };
+        const ids = [team.leaderId, team.submittedCharterId, ...team.members];
+        const out = { leaderId: ids[0]!.toString(), submittedCharterId: ids[1]!.toString(), members: ids.slice(2).map(String) };
+        ids.forEach(free);
+        return out;
       } finally {
         free(team);
       }
     },
     async votesOf(target, proTxHashes) {
       const sdk = await getSdk(r);
-      const state = await c.state.get(target, () => readState(target));
-      return contestVotes(sdk, { ...ELECTION_POLL, indexValues: [target] }, state, proTxHashes, (p) => p.contractId === CHARTERS_CONTRACT_ID && p.documentTypeName === ELECTION_POLL.documentTypeName && idFromValue(p.indexValues?.[0]) === target);
+      return contestVotes(sdk, { ...ELECTION_POLL, indexValues: [target] }, await state(target), proTxHashes, (p) => p.contractId === CHARTERS_CONTRACT_ID && p.documentTypeName === ELECTION_POLL.documentTypeName && idFromValue(p.indexValues?.[0]) === target);
     },
     async signer(target) {
       const w = await ((await getSdk(r)) as Sdk).getWasmSdkConnected();
       // checked once here, so a changed SDK fails before any key is copied
       free(electionVotePoll(w, target));
-      return (mod, v) => signMasternodeVote(mod, v, new mod.Vote(electionVotePoll(w, target), resourceChoice(mod, v.choice)));
+      return (mod, v) => {
+        // the vote borrows its poll and choice: they are freed here once it is signed
+        const poll = electionVotePoll(w, target);
+        const choice = resourceChoice(mod, v.choice);
+        try {
+          return signMasternodeVote(mod, v, new mod.Vote(poll, choice));
+        } finally {
+          free(poll);
+          free(choice);
+        }
+      };
     },
   };
 }

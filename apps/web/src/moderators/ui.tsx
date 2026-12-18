@@ -4,11 +4,12 @@ import { useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDate, formatDateTime, formatDuration, formatInt, shortHash } from '../lib/format.ts';
 import { useAsync } from '../ui/hooks.ts';
+import { useDpnsNames } from '../ui/useDpnsNames.ts';
 import { BallotBar, type Tone } from '../contests/ui.tsx';
 import { percent, VOTE_CHANGES } from '../contests/model.ts';
 import { MasternodeVotePanel, type VoteTarget } from '../contests/VotePanel.tsx';
 import type { Choice } from '../contests/vote.ts';
-import { electionHref, electionTiming, electionVoteKey, type ElectionPhase, type ElectionState, type ElectionTiming, type TargetInfo } from './model.ts';
+import { electedRules, electionHref, electionTiming, electionVoteKey, type ElectionPhase, type ElectionState, type ElectionTiming, type TargetInfo } from './model.ts';
 import type { ElectionSource } from './source.ts';
 import { useElectionSource } from './useElections.ts';
 import '../contests/contests.css';
@@ -19,12 +20,9 @@ export const contractTitle = (target: string) => `Contract ${shortHash(target, 6
 
 /** The rules of an elected contract in a line: what its team moderates. */
 export function moderatesText(info: TargetInfo | undefined): string | null {
-  if (!info?.exists || info.moderation.kind !== 'elected') return null;
-  const t = info.moderation.rules.moderatedTypes;
-  return t.length ? `Moderates ${t.join(', ')}` : null;
+  const t = electedRules(info)?.moderatedTypes;
+  return t?.length ? `Moderates ${t.join(', ')}` : null;
 }
-
-export const windowText = (seconds: number): string => formatDuration(seconds);
 
 /** Short status for a card. */
 export function phaseTag(t: ElectionTiming, nowMs: number): { text: string; tone: Tone } {
@@ -32,6 +30,8 @@ export function phaseTag(t: ElectionTiming, nowMs: number): { text: string; tone
   switch (t.phase) {
     case 'decided':
       return { text: 'Team seated', tone: 'won' };
+    case 'ended':
+      return { text: 'No team seated', tone: 'done' };
     case 'applying':
       return { text: `One team, ${left(t.endsAt!)} left to apply`, tone: 'open' };
     case 'contested':
@@ -40,7 +40,7 @@ export function phaseTag(t: ElectionTiming, nowMs: number): { text: string; tone
       return { text: `Voting, closes in ${left(t.endsAt!)}`, tone: soon ? 'soon' : 'open' };
     }
     case 'closing':
-      return { text: 'Voting closed', tone: 'done' };
+      return { text: t.teams === 1 ? 'Applications closed' : 'Voting closed', tone: 'done' };
     case 'pending':
       return { text: 'No result yet', tone: 'done' };
     case 'none':
@@ -50,12 +50,13 @@ export function phaseTag(t: ElectionTiming, nowMs: number): { text: string; tone
 
 /** Who is ahead (or who won), in a few words. */
 export function leadText(s: ElectionState, phase: ElectionPhase): string {
-  const n = s.contenders.length;
+  if (phase === 'ended') return 'Ended with no winner';
   if (phase === 'decided') {
-    const w = s.outcome?.kind === 'won' ? s.contenders.find((c) => c.identityId === (s.outcome as { identityId: string }).identityId) : undefined;
+    const o = s.outcome;
+    const w = o?.kind === 'won' ? s.contenders.find((c) => c.identityId === o.identityId) : undefined;
     return w && s.total ? `Won with ${percent(w.votes, s.total)} of the votes` : 'Won';
   }
-  if (n === 1) return 'Seated without a vote if no other team applies';
+  if (s.contenders.length === 1) return 'Seated without a vote if no other team applies';
   if (s.total === 0) return 'No votes yet';
   const [a, b] = s.contenders;
   return `Leader ${percent(a!.votes, s.total)}, next ${percent(b!.votes, s.total)}`;
@@ -65,17 +66,29 @@ export function ElectionCard({ target, endsAt, state, nowMs }: { target: string;
   const src = useElectionSource();
   const info = useAsync(() => src.info(target), [src, target]);
   const s = typeof state === 'object' ? state : null;
-  const rules = info.data?.exists && info.data.moderation.kind === 'elected' ? info.data.moderation.rules : null;
-  const timing = electionTiming(s, endsAt, rules, nowMs);
+  const timing = electionTiming(s, endsAt, electedRules(info.data), nowMs);
   const tag = s ? phaseTag(timing, nowMs) : { text: state === 'error' ? 'Could not be read' : ' ', tone: 'done' as Tone };
   const moderates = moderatesText(info.data);
+  const ownerId = info.data?.exists ? info.data.ownerId : null;
+  const owner = useDpnsNames([ownerId]).get(ownerId ?? '');
   return (
     <article className={`prow crow crow-${tag.tone}`} data-target={target} data-testid="election-card">
       <div className="prow-main">
         <h3 className="prow-title">
           <Link to={electionHref(target)}>{contractTitle(target)}</Link>
         </h3>
-        <p className="small muted">{moderates ?? ' '}</p>
+        <p className="small muted" data-testid="election-card-about">
+          {owner && (
+            <>
+              By{' '}
+              <bdi className="author-dpns-name" title={`${owner}, identity ${ownerId}`}>
+                {owner}
+              </bdi>
+              {moderates ? ' · ' : ''}
+            </>
+          )}
+          {moderates ?? (owner ? '' : ' ')}
+        </p>
       </div>
       <div className="crow-status">
         <span className={`tag ctag-${tag.tone}`}>{tag.text}</span>
@@ -108,6 +121,8 @@ export function statusLine(t: ElectionTiming, s: ElectionState, nowMs: number): 
   switch (t.phase) {
     case 'decided':
       return s.outcome?.at ? `Decided on ${formatDateTime(s.outcome.at / 1000)}. The winning team holds the seat.` : 'Decided. The winning team holds the seat.';
+    case 'ended':
+      return `Ended${s.outcome?.at ? ` on ${formatDateTime(s.outcome.at / 1000)}` : ''} with no winner, so no team was seated.`;
     case 'applying':
       return `One team has applied. If no other team applies by ${when(t.endsAt!)}, it is seated without a vote. A second team would start a masternode vote.`;
     case 'contested':
@@ -115,7 +130,7 @@ export function statusLine(t: ElectionTiming, s: ElectionState, nowMs: number): 
     case 'voting':
       return `Masternodes are voting. Voting closes ${when(t.endsAt!)}.`;
     case 'closing':
-      return 'Voting has closed. Platform records the winner in its next block.';
+      return t.teams === 1 ? 'Applications have closed. Platform seats the team in its next block.' : 'Voting has closed. Platform records the winner in its next block.';
     case 'pending':
       return 'Teams have applied, but when voting ends could not be read.';
     case 'none':

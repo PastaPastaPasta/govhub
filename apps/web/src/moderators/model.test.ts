@@ -11,22 +11,24 @@ describe('electionTiming', () => {
   const now = 1_000 * H;
   it('a sole team is seated at the end, with no vote', () => {
     const t = electionTiming({ contenders: [team('a')], outcome: null }, now + H, rules, now);
-    expect(t).toEqual({ phase: 'applying', endsAt: now + H, joinClosesAt: now + H });
+    expect(t).toEqual({ phase: 'applying', endsAt: now + H, joinClosesAt: now + H, teams: 1 });
     expect(canVote(t.phase)).toBe(false);
   });
   it('two teams: other teams may apply until one vote window before the end, and masternodes vote throughout', () => {
     const endsAt = now + 7 * H + 10 * 60_000;
     const t = electionTiming({ contenders: [team('a'), team('b')], outcome: null }, endsAt, rules, now);
-    expect(t).toEqual({ phase: 'contested', endsAt, joinClosesAt: now + 10 * 60_000 });
+    expect(t).toEqual({ phase: 'contested', endsAt, joinClosesAt: now + 10 * 60_000, teams: 2 });
     expect(canVote(t.phase)).toBe(true);
     expect(electionTiming({ contenders: [team('a'), team('b')], outcome: null }, endsAt, rules, now + 20 * 60_000).phase).toBe('voting');
     // without the contract's rules the application window is not known: only "voting" is claimed
-    expect(electionTiming({ contenders: [team('a'), team('b')], outcome: null }, endsAt, null, now)).toEqual({ phase: 'voting', endsAt, joinClosesAt: null });
+    expect(electionTiming({ contenders: [team('a'), team('b')], outcome: null }, endsAt, null, now)).toEqual({ phase: 'voting', endsAt, joinClosesAt: null, teams: 2 });
   });
   it('past the end it is closing, without an end it is pending, and a winner decides it', () => {
     expect(electionTiming({ contenders: [team('a'), team('b')], outcome: null }, now - 1, rules, now).phase).toBe('closing');
     expect(electionTiming({ contenders: [team('a'), team('b')], outcome: null }, null, rules, now).phase).toBe('pending');
     expect(electionTiming({ contenders: [team('a'), team('b')], outcome: { kind: 'won', identityId: 'a', at: now } }, null, rules, now).phase).toBe('decided');
+    // a result without a winner is not a seated team
+    expect(electionTiming({ contenders: [team('a'), team('b')], outcome: { kind: 'none', at: now } }, null, rules, now).phase).toBe('ended');
     expect(electionTiming({ contenders: [], outcome: null }, null, rules, now).phase).toBe('none');
     expect(electionTiming(null, null, null, now).phase).toBe('none');
   });

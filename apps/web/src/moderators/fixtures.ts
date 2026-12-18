@@ -16,12 +16,9 @@ export const FIXTURE_TARGETS = {
   quiet: '96RpcGeux3mx7gFCmfRgwJ9ReHGVtQyjSrkmMWZF8f9d',
 } as const;
 
-const OWNER = '5Y9AgcmnCocAqKqkcQYawddDNxjS6CRm9DWvcwzn7P4t';
 const [L1, L2, L3, L4] = ['9SSDEdRLYfTpGT6t293zeqzALtRKfgMzPsdRD6i8vpv8', '4ownFXgSapZb2T3odkbu1ZHVEtJnYopYwq4n7FC7Wy4f', 'E1aHVWTBmrdtcqm2Erg2tM9ogWkWaf3LR6DA4dymPYMx', 'E8AG9RbmDxPTPySRTZDCX7K1GupqEmCQ77TMEPrSyEv1'] as const;
 const [M1, M2, M3] = ['SRrNaSLE45doJLPzC4zgZtuH8Ki6cy8xKuhCMmZASjq', 'EvX2a48UZM2P1Bp4hwJ56ZGXxv3FrFnuBxqznrWcaP6', '411zyftziFvXYJQxX47Dc5siPCuoW6D7uDoueznND7qH'] as const;
 const [S1, S2, S3, S4] = ['EMGzMrMc99qJkQ6LJViy6rzxqNvBjkYLrkMn4JsBboKA', '5areCHkFmg19oNEqyaiR6Mhy9hgFhHXQQKMt2EDjwMnq', 'AnAZiPw2RpagnFspc5T7uNZLndPwLtCR65MB5MaVwzoF', 'A5bEjmAm443vUHwFPED3DTmcdSFXQffsfKZoKbGuB5DF'] as const;
-
-const RULES: ElectedRules = { joinWindowS: 7 * 86_400, voteWindowS: 7 * 86_400, electionDelayS: 7 * 86_400, moderatedTypes: ['post', 'reply', 'report'] };
 
 export interface FixtureElection {
   target: string;
@@ -63,8 +60,8 @@ export const FIXTURE_ELECTIONS: FixtureElection[] = [
   },
 ];
 
-export const FIXTURE_CONTRACT_OWNER = OWNER;
-export const FIXTURE_RULES = RULES;
+export const FIXTURE_CONTRACT_OWNER = '5Y9AgcmnCocAqKqkcQYawddDNxjS6CRm9DWvcwzn7P4t';
+export const FIXTURE_RULES: ElectedRules = { joinWindowS: 7 * 86_400, voteWindowS: 7 * 86_400, electionDelayS: 7 * 86_400, moderatedTypes: ['post', 'reply', 'report'] };
 /** when each fixture contract was registered, ms before the frozen clock */
 export const FIXTURE_CREATED_AGO_MS = 30 * D;
 

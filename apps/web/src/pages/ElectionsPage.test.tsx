@@ -13,7 +13,7 @@ vi.mock('../data/fixtures.ts', () => ({ loadFixtures: async () => ({ now: NOW_S 
 vi.mock('../contests/useContests.ts', () => ({ useClockMs: () => NOW_S * 1000 }));
 const src = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('../moderators/useElections.ts', () => ({ useElectionSource: () => src.current }));
-const forum = vi.hoisted(() => ({ forum: { names: async () => new Map([['9SSDEdRLYfTpGT6t293zeqzALtRKfgMzPsdRD6i8vpv8', 'alice.dash']]) }, moderation: { index: { identityHidden: () => false } } }));
+const forum = vi.hoisted(() => ({ forum: { names: async () => new Map([['9SSDEdRLYfTpGT6t293zeqzALtRKfgMzPsdRD6i8vpv8', 'alice.dash'], ['5Y9AgcmnCocAqKqkcQYawddDNxjS6CRm9DWvcwzn7P4t', 'apps.dash']]) }, moderation: { index: { identityHidden: () => false } } }));
 vi.mock('../app/forum.tsx', () => ({ useForum: () => forum }));
 vi.mock('../contests/ContestVotes.tsx', () => ({ useContestVotes: () => ({ held: [] }) }));
 const panel = vi.hoisted(() => ({ options: [] as string[] }));
@@ -54,6 +54,8 @@ describe('ElectionsPage', () => {
     expect(el.textContent).toContain('Voting, closes in 3.2 days');
     expect(el.textContent).toContain('Seated without a vote if no other team applies');
     expect(el.textContent).toContain('Won with 70% of the votes');
+    // the contract owner's DPNS name, when it has one
+    expect(el.querySelector('[data-testid="election-card-about"]')!.textContent).toBe('By apps.dash · Moderates post, reply, report');
   });
 });
 
@@ -70,6 +72,7 @@ describe('ElectionPage', () => {
     expect(el.querySelectorAll('[data-testid="team-members"] [data-testid="identity-name"]')).toHaveLength(3);
     expect(el.querySelector('[data-testid="contest-vote-panel"]')!.getAttribute('data-key')).toBe(`mod:${FIXTURE_TARGETS.contested}`);
     expect(panel.options).toEqual(['alice.dash’s team', '4ownF…7Wy4f’s team', 'Abstain']);
+    expect(el.querySelector('.e-target')!.textContent).toContain('Registered by apps.dash');
   });
 
   it('a sole team: when it is seated, and no vote', async () => {

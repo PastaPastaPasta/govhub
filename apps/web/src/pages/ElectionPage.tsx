@@ -10,15 +10,15 @@ import { useAsync } from '../ui/hooks.ts';
 import { AuthorName, Avatar, IdentityName } from '../ui/Identity.tsx';
 import { useDpnsNames } from '../ui/useDpnsNames.ts';
 import { CopyButton } from '../ui/vote/common.tsx';
-import { formatDateTime, formatInt, shortHash } from '../lib/format.ts';
+import { formatDateTime, formatDuration, formatInt, shortHash } from '../lib/format.ts';
 import { contractExplorerUrl, identityExplorerUrl } from '../lib/explorer.ts';
-import { BallotBar, contenderClass } from '../contests/ui.tsx';
-import { percent, VOTE_CHANGES } from '../contests/model.ts';
+import { BallotBar, contenderClass, Tally } from '../contests/ui.tsx';
+import { VOTE_CHANGES } from '../contests/model.ts';
 import { useContestVotes } from '../contests/ContestVotes.tsx';
 import { useClockMs } from '../contests/useContests.ts';
-import { applicationsOpenAt, canVote, electionTiming, electionVoteKey, isContractId, type Charter, type ElectedRules, type ElectionState, type TargetInfo, type Team } from '../moderators/model.ts';
+import { applicationsOpenAt, canVote, electedRules, electionTiming, electionVoteKey, isContractId, type Charter, type ElectedRules, type ElectionState, type TargetInfo, type Team } from '../moderators/model.ts';
 import type { ElectionSource, SeatedTeam } from '../moderators/source.ts';
-import { ElectionVotePanel, moderatesText, statusLine, windowText } from '../moderators/ui.tsx';
+import { ElectionVotePanel, moderatesText, statusLine } from '../moderators/ui.tsx';
 import { useElectionSource } from '../moderators/useElections.ts';
 import type { CoreNetwork } from '../data/types.ts';
 import '../voting/voting.css';
@@ -58,7 +58,7 @@ function ElectionView({ target }: { target: string }) {
   const [fresh, setFresh] = useState<{ src: ElectionSource; s: ElectionState } | null>(null);
   const [rereads, setRereads] = useState(0);
   const s = fresh?.src === src && state.data ? fresh.s : state.data;
-  const rules = info.data?.exists && info.data.moderation.kind === 'elected' ? info.data.moderation.rules : null;
+  const rules = electedRules(info.data);
   const timing = electionTiming(s ?? null, endsAt, rules, nowMs);
   const phase = s ? timing.phase : null;
   useEffect(() => {
@@ -137,13 +137,13 @@ function ElectionView({ target }: { target: string }) {
               <h2 id="e-teams-title" className="panel-title">
                 {s.contenders.length === 1 ? 'Team' : 'Teams'}
               </h2>
-              <p className={`c-status c-status-${timing.phase === 'decided' ? 'decided' : timing.phase === 'closing' ? 'closing' : 'open'}`} data-testid="election-status">
+              <p className={`c-status c-status-${timing.phase === 'decided' || timing.phase === 'ended' ? 'decided' : timing.phase === 'closing' ? 'closing' : 'open'}`} data-testid="election-status">
                 {statusLine(timing, s, nowMs)}
               </p>
               {s.contenders.length > 1 && <BallotBar state={s} />}
               <ol className="c-choices" data-testid="teams">
                 {s.contenders.map((c, i) => (
-                  <TeamRow key={c.identityId} src={src} network={src.network} team={c} rank={i} total={s.total} showTally={s.contenders.length > 1} won={winner === c.identityId} seated={winner === c.identityId ? seated.data ?? null : null} dpns={names.get(c.identityId)} />
+                  <TeamRow key={c.identityId} src={src} team={c} rank={i} total={s.total} showTally={s.contenders.length > 1} won={winner === c.identityId} seated={winner === c.identityId ? seated.data ?? null : null} dpns={names.get(c.identityId)} />
                 ))}
                 {s.contenders.length > 1 && (
                   <li className="c-choice">
@@ -175,7 +175,7 @@ function ElectionView({ target }: { target: string }) {
           <section className="panel">
             <h2 className="panel-title">Summary</h2>
             <dl className="kv" data-testid="summary">
-              {timing.phase === 'decided' ? (
+              {timing.phase === 'decided' || timing.phase === 'ended' ? (
                 <div>
                   <dt>Decided</dt>
                   <dd>{s.outcome?.at ? formatDateTime(s.outcome.at / 1000) : 'Yes'}</dd>
@@ -223,11 +223,11 @@ function RulesRows({ rules }: { rules: ElectedRules }) {
     <>
       <div>
         <dt>Application window</dt>
-        <dd>{windowText(rules.joinWindowS)}</dd>
+        <dd>{formatDuration(rules.joinWindowS)}</dd>
       </div>
       <div>
         <dt>Voting window</dt>
-        <dd>{windowText(rules.voteWindowS)}</dd>
+        <dd>{formatDuration(rules.voteWindowS)}</dd>
       </div>
     </>
   );
@@ -268,7 +268,7 @@ function NoElection({ network, info, nowMs }: { network: CoreNetwork; info: Targ
         : opens !== null && opens > nowMs
           ? `Teams can apply from ${formatDateTime(opens / 1000)}.`
           : 'Teams can apply now.';
-    body = `No team has applied for this contract’s moderator seat yet. ${when} Once one applies, other teams have ${windowText(joinWindowS)} to apply too; if any does, masternodes vote for ${windowText(voteWindowS)}, and this page shows the vote.`;
+    body = `No team has applied for this contract’s moderator seat yet. ${when} Once one applies, other teams have ${formatDuration(joinWindowS)} to apply too; if any does, masternodes vote for ${formatDuration(voteWindowS)}, and this page shows the vote.`;
   }
   return (
     <section className="panel" aria-labelledby="e-none-title" data-testid="election-none">
@@ -281,20 +281,12 @@ function NoElection({ network, info, nowMs }: { network: CoreNetwork; info: Targ
   );
 }
 
-function Tally({ n, total }: { n: number; total: number }) {
-  return (
-    <span className="c-tally">
-      <b>{formatInt(n)}</b>
-      <span className="small muted">{percent(n, total)}</span>
-    </span>
-  );
-}
-
-function TeamRow({ src, network, team, rank, total, showTally, won, seated, dpns }: { src: ElectionSource; network: CoreNetwork; team: Team; rank: number; total: number; showTally: boolean; won: boolean; seated: SeatedTeam | null; dpns?: string | undefined }) {
+function TeamRow({ src, team, rank, total, showTally, won, seated, dpns }: { src: ElectionSource; team: Team; rank: number; total: number; showTally: boolean; won: boolean; seated: SeatedTeam | null; dpns?: string | undefined }) {
   // the winner's application is gone once decided: its charter and members are the seated team's
   const charterId = team.application?.submittedCharterId ?? (seated?.leaderId === team.identityId ? seated.submittedCharterId : null);
   const members = team.application?.members ?? (seated?.leaderId === team.identityId ? seated.members : null);
   const charter = useAsync(() => (charterId ? src.charter(charterId) : Promise.resolve(null)), [src, charterId]);
+  const { network } = src;
   return (
     <li className={`c-choice${won ? ' c-won' : ''}`} data-testid="team">
       <span className={`c-swatch ${contenderClass(rank)}`} aria-hidden="true" />
