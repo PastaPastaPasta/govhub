@@ -6,11 +6,17 @@ import { render } from '../test/render.tsx';
 import { storageKey, type HeldVote } from './held.ts';
 import type { ContestSource } from './source.ts';
 
-const hold = vi.hoisted(() => ({ src: null as unknown as ContestSource, forum: { session: null as null | { identityId: string } }, polls: { forget: (_id: string) => {}, votesOf: async (_k: string, _id: string, _p: readonly string[]) => new Map<string, unknown>() } }));
+const hold = vi.hoisted(() => ({
+  src: null as unknown as ContestSource,
+  forum: { session: null as null | { identityId: string } },
+  polls: { forget: (_id: string) => {}, votesOf: async (_k: string, _id: string, _p: readonly string[]) => new Map<string, unknown>() },
+  elections: { forget: (_t: string) => {}, votesOf: async (_t: string, _p: readonly string[]) => new Map<string, unknown>() },
+}));
 vi.mock('../app/context.tsx', () => ({ useApp: () => ({ registry: { platformNetwork: 'testnet' } }) }));
 vi.mock('../app/forum.tsx', () => ({ useForum: () => hold.forum }));
 vi.mock('./useContests.ts', () => ({ useContestSource: () => hold.src }));
 vi.mock('../decisions/useDecisions.ts', () => ({ useDecisionSource: () => hold.polls }));
+vi.mock('../moderators/useElections.ts', () => ({ useElectionSource: () => hold.elections }));
 const { ContestVotesProvider, useContestVotes } = await import('./ContestVotes.tsx');
 
 type Api = ReturnType<typeof useContestVotes>;
@@ -108,14 +114,14 @@ describe('the contest vote sender', () => {
   });
 
   it('after a used nonce, reads the vote back: counted when it is this choice, else says so', async () => {
-    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['V1', { kind: 'lock' as const }]])) });
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['p1', { kind: 'lock' as const }]])) });
     let r = await mount();
     await act(async () => api.add([vote({ id: 'a' })]));
     await wait();
     expect(api.held.find((x) => x.id === 'a')!.status).toBe('sent');
     await r.unmount();
     localStorage.clear();
-    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['V1', { kind: 'abstain' as const }]])) });
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce' })), votesOf: vi.fn(async () => new Map([['p1', { kind: 'abstain' as const }]])) });
     r = await mount();
     await act(async () => api.add([vote({ id: 'b' })]));
     await wait();
@@ -224,7 +230,7 @@ describe('the contest vote sender', () => {
   });
 
   it('after AlreadyExists, a read-back that does not see the vote yet checks again (it may still be in the mempool)', async () => {
-    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: -1, kind: 16, name: 'AlreadyExists', message: 'exists' })), votesOf: vi.fn(async () => new Map([['V1', null]])) });
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: -1, kind: 16, name: 'AlreadyExists', message: 'exists' })), votesOf: vi.fn(async () => new Map([['p1', null]])) });
     const r = await mount();
     await act(async () => api.add([vote({ id: 'a' })]));
     await wait();
@@ -256,5 +262,28 @@ describe('the contest vote sender', () => {
     await wait();
     expect(api.held.find((x) => x.id === 'z')).toMatchObject({ status: 'failed', note: 'Voting on this poll had closed.' });
     await r.unmount();
+  });
+
+  it('reads an election vote back from the election, by masternode, and says a refusal in an election\'s words', async () => {
+    const T = '9kKRoap1sWQDS1w54PHB4QX6HJB1R9QpW2J23Xa7BFCT';
+    const forget = vi.fn();
+    const votesOf = vi.fn(async () => new Map<string, unknown>([['p1', { kind: 'abstain' }]]));
+    hold.elections = { forget, votesOf };
+    const { src } = fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40204, message: 'nonce already present at tip' })) });
+    const r = await mount();
+    await act(async () => api.add([vote({ id: 'e', label: `mod:${T}`, choice: { kind: 'abstain' } })]));
+    await wait();
+    expect(votesOf).toHaveBeenCalledWith(T, ['p1']);
+    expect(forget).toHaveBeenCalledWith(T);
+    expect(src.votesOf).not.toHaveBeenCalled();
+    expect(api.held.find((x) => x.id === 'e')!.status).toBe('sent');
+    await r.unmount();
+
+    fakeSource({ broadcast: vi.fn(async () => Promise.reject({ code: 40302, message: 'closed' })) });
+    const r2 = await mount();
+    await act(async () => api.add([vote({ id: 'f', label: `mod:${T}`, choice: { kind: 'abstain' } })]));
+    await wait();
+    expect(api.held.find((x) => x.id === 'f')).toMatchObject({ status: 'failed', note: 'Voting on this election had closed.' });
+    await r2.unmount();
   });
 });

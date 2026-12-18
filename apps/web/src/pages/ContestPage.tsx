@@ -14,8 +14,8 @@ import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
 import { ReadError } from '../ui/ReadError.tsx';
 import { useAsync } from '../ui/hooks.ts';
 import { formatDateTime, formatDuration, formatInt, shortHash } from '../lib/format.ts';
-import { contestKey, displayName, isContestedLabel, normalizeLabel, percent, phaseOf, registersAs, VOTE_CHANGES, type Contender, type ContestState, type Phase } from '../contests/model.ts';
-import { BallotBar, contenderClass, contestHref } from '../contests/ui.tsx';
+import { contestKey, displayName, isContestedLabel, normalizeLabel, phaseOf, registersAs, VOTE_CHANGES, type Contender, type ContestState, type Phase } from '../contests/model.ts';
+import { BallotBar, contenderClass, contestHref, Tally } from '../contests/ui.tsx';
 import { ContestVotePanel } from '../contests/VotePanel.tsx';
 import { useContestVotes } from '../contests/ContestVotes.tsx';
 import { authorLabel } from '../lib/social.ts';
@@ -245,15 +245,6 @@ function ContestView({ label }: { label: string }) {
 function contenderName(id: string, profile?: Profile, dpns?: string): string {
   const a = authorLabel(id, profile, dpns);
   return a.dpns ?? (a.name ? `${a.quoted ? `“${a.name}”` : a.name} (${a.shortId})` : a.shortId);
-}
-
-function Tally({ n, total }: { n: number; total: number }) {
-  return (
-    <span className="c-tally">
-      <b>{formatInt(n)}</b>
-      <span className="small muted">{percent(n, total)}</span>
-    </span>
-  );
 }
 
 function ContenderRow({ network, c, rank, total, won, dpns, profile }: { network: CoreNetwork; c: Contender; rank: number; total: number; won: boolean; dpns?: string | undefined; profile?: Profile | undefined }) {

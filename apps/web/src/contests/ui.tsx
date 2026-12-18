@@ -27,6 +27,16 @@ export function BallotBar({ state, size = 'm' }: { state: ContestState; size?: '
   );
 }
 
+/** One choice's votes: the count and its share. */
+export function Tally({ n, total }: { n: number; total: number }) {
+  return (
+    <span className="c-tally">
+      <b>{formatInt(n)}</b>
+      <span className="small muted">{percent(n, total)}</span>
+    </span>
+  );
+}
+
 /** Who is ahead (or how it ended), in a few words, for a card. */
 export function leadText(s: ContestState): string {
   const top = s.contenders[0];

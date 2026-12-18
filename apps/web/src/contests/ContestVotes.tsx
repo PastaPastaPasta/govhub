@@ -1,4 +1,4 @@
-// Holds and sends this browser's signed Platform votes (contests/held.ts: username contests and masternode polls) on every page, so a spread-out vote goes out whichever govhub
+// Holds and sends this browser's signed Platform votes (contests/held.ts: username contests, masternode polls and moderator elections) on every page, so a spread-out vote goes out whichever govhub
 // page is open at its time. Storage is the truth for votes still to send: every change is a read-modify-write under an exclusive
 // Web Lock (tabs never overwrite each other), and one tab sends at a time (a second lock). A vote is claimed ("sending", with the
 // time) before it is sent, so no other tab sends, cancels or replaces it meanwhile. Sent and failed votes are kept in memory only.
@@ -12,6 +12,8 @@ import { useContestSource } from './useContests.ts';
 import { classifySendError, sameChoice, type Choice } from './vote.ts';
 import { parsePollVoteKey } from '../decisions/model.ts';
 import { useDecisionSource } from '../decisions/useDecisions.ts';
+import { parseElectionVoteKey } from '../moderators/model.ts';
+import { useElectionSource } from '../moderators/useElections.ts';
 
 interface Ctx {
   /** this reader's votes on this network: still to send, and those sent or failed in this tab */
@@ -69,6 +71,8 @@ export function ContestVotesProvider({ children }: { children: ReactNode }) {
   const pollSource = useDecisionSource();
   const polls = useRef(pollSource);
   polls.current = pollSource;
+  // the sender keeps the election source it started with: a vote in flight during a switch is read back where it was sent
+  const elections = useElectionSource();
   const live = contests.live;
   // what a vote is on decides where its state is dropped and its read-back is done
   const src = useMemo(
@@ -77,16 +81,20 @@ export function ContestVotesProvider({ children }: { children: ReactNode }) {
       broadcast: (st: Uint8Array) => contests.broadcast(st),
       forget(key: string) {
         const p = parsePollVoteKey(key);
+        const target = parseElectionVoteKey(key);
         if (p) polls.current.forget(p.id);
+        else if (target) elections.forget(target);
         else contests.forget(key);
       },
       async readBack(v: HeldVote): Promise<Choice | null | undefined> {
         const p = parsePollVoteKey(v.label);
         if (p) return (await polls.current.votesOf(p.kind, p.id, [v.proTxHash])).get(v.proTxHash);
-        return (await contests.votesOf(v.label, [v.voterId])).get(v.voterId);
+        const target = parseElectionVoteKey(v.label);
+        if (target) return (await elections.votesOf(target, [v.proTxHash])).get(v.proTxHash);
+        return (await contests.votesOf(v.label, [v.proTxHash])).get(v.proTxHash);
       },
     }),
-    [contests],
+    [contests, elections],
   );
   const network = registry.platformNetwork;
   const owner = session?.identityId ?? GUEST_OWNER;
@@ -177,7 +185,7 @@ export function ContestVotesProvider({ children }: { children: ReactNode }) {
         src.forget(v.label);
         await finish(v.id, 'sent');
       } catch (e) {
-        const o = classifySendError(e, parsePollVoteKey(v.label) ? 'poll' : 'name');
+        const o = classifySendError(e, parsePollVoteKey(v.label) ? 'poll' : parseElectionVoteKey(v.label) ? 'election' : 'name');
         if (o.kind === 'same') {
           src.forget(v.label);
           return finish(v.id, 'sent', o.text);

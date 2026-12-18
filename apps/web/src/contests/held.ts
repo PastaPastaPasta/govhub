@@ -18,7 +18,7 @@ export interface HeldVote {
   network: CoreNetwork;
   /** the signed-in identity that signed it, or GUEST_OWNER (keys pasted without an account) */
   owner: string;
-  /** what the vote is on: a contest's normalized label, or a poll's key (decisions/model.ts pollVoteKey) */
+  /** what the vote is on: a contest's normalized label, a poll's key (decisions/model.ts pollVoteKey) or an election's (moderators/model.ts electionVoteKey) */
   label: string;
   proTxHash: string;
   /** the masternode's voting identity (base58) */

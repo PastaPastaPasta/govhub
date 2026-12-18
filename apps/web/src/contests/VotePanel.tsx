@@ -43,7 +43,7 @@ export interface VoteOption {
 
 /** What one vote panel votes on. Its functions must be stable (memoized): they are read again when they change. */
 export interface VoteTarget {
-  /** the held-vote key (held.ts `label`): a contest's label, or a poll's key */
+  /** the held-vote key (held.ts `label`): a contest's label, a poll's key or an election's */
   key: string;
   /** what a profile with different Core and Platform networks cannot vote on */
   things: string;
@@ -81,12 +81,7 @@ export function ContestVotePanel({ label, state, endsAt, nameOf }: { label: stri
   // the options follow the contenders and their names (DPNS names and profiles arrive after the contest)
   const names = state.contenders.map((x) => `${x.identityId}=${nameOf(x.identityId)}`).join('\n');
   const current = useCallback(
-    async (mns: readonly { proTxHash: string; voterId: string }[]) => {
-      const byVoter = await src.votesOf(label, mns.map((m) => m.voterId));
-      const out = new Map<string, Choice | null>();
-      for (const m of mns) if (byVoter.has(m.voterId)) out.set(m.proTxHash, byVoter.get(m.voterId)!);
-      return out;
-    },
+    async (mns: readonly { proTxHash: string }[]) => src.votesOf(label, mns.map((m) => m.proTxHash)),
     [src, label],
   );
   const prepare = useCallback(async () => (mod: EvoModule, v: VoteToSign & { choice: Choice }) => signVote(mod, { ...v, label }), [label]);
