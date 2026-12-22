@@ -603,12 +603,13 @@ describe('D-032: an underpayment asks only for what is missing', () => {
   it('a top-up has no suggestion above its minimum, and a caller may set or drop one (never below the minimum)', async () => {
     const first = async (extra: object, kind: 'create' | 'topup' = 'create') => {
       const ac = new AbortController();
-      return new Promise<FundingView>((resolve) => {
-        void runFunding({
-          wallet: SeedWallet.fromPhrase(PHRASE, 'testnet'), dapi: fakeDapi({ events: [], deliverIsLock: true, mined: 0 }) as unknown as Dapi, platform: fakePlatform(), store: memStore(), kind, identityIndex: 0,
-          ...(kind === 'topup' ? { topUp: { identityId: '8GqCCpTFpgPREMUTqHESkuDMvkrfwBEd45fVeLUEYKYL', index: 0 } } : {}), ...extra, signal: ac.signal, onUpdate: (v) => (resolve(v), ac.abort()),
-        }).catch(() => {});
-      });
+      let view: FundingView | undefined;
+      // Wait for the aborted run to end: it holds this address's Web Lock (Node 24 has them) until then.
+      await runFunding({
+        wallet: SeedWallet.fromPhrase(PHRASE, 'testnet'), dapi: fakeDapi({ events: [], deliverIsLock: true, mined: 0 }) as unknown as Dapi, platform: fakePlatform(), store: memStore(), kind, identityIndex: 0,
+        ...(kind === 'topup' ? { topUp: { identityId: '8GqCCpTFpgPREMUTqHESkuDMvkrfwBEd45fVeLUEYKYL', index: 0 } } : {}), ...extra, signal: ac.signal, onUpdate: (v) => ((view ??= v), ac.abort()),
+      }).catch((e) => { if (!view) throw e; });
+      return view!;
     };
     const top = await first({}, 'topup');
     expect(top.suggestedDuffs).toBe(top.minDuffs);
