@@ -104,9 +104,9 @@ WebAuthn and `crypto.subtle`.
 Optional services are installed without changing the default bridge deployment:
 
 ```sh
-sudo deploy/scripts/install-systemd.sh --enable-relay --enable-issuer --domain gov.example.org
+sudo deploy/scripts/install-systemd.sh --enable-relay --enable-issuer --domain gov.example.org --no-start
 sudoedit /etc/govhub/relay.env /etc/govhub/issuer.env
-sudo systemctl enable --now govhub-relay govhub-issuer
+sudo systemctl enable --now govhub.target govhub-relay govhub-issuer
 ```
 
 The relay and issuer stay on loopback. Give each its own Apache virtual host and hostname when
@@ -123,10 +123,13 @@ bind the same ports. The native path deliberately has no Docker dependency.
 `scripts/install-systemd.sh` is idempotent. It keeps an existing `/etc/govhub/govhub.env` and
 secret files, so changing the source checkout or rerunning the installer does not overwrite
 operator configuration. Use `--no-start` to stage units and Apache configuration for a maintenance
-window. For a fresh activation, run `systemctl daemon-reload`, `systemctl enable --now govhub.target`,
-and `systemctl reload apache2` yourself. When updating an existing deployment, restart the affected
-units after the reload, for example `systemctl restart govhub-dashd govhub-bridge`, and restart
-`govhub-relay` or `govhub-issuer` when those units changed.
+window. The installer rejects a new `--data-dir` when preserved service configuration points at a
+different state directory. Migrate the state and edit the environment files first. For a fresh
+activation, run `systemctl daemon-reload`, `systemctl enable --now govhub.target`,
+and reload Apache with `systemctl reload apache2` on Debian or `systemctl reload httpd` on Fedora.
+When updating an existing deployment, restart the affected units after the reload, for example
+`systemctl restart govhub-dashd govhub-bridge`, and restart `govhub-relay` or `govhub-issuer` when
+those units changed.
 
 ### Native layout
 

@@ -20,6 +20,7 @@ ENABLE_RELAY=0
 ENABLE_ISSUER=0
 CHECK_ONLY=0
 NO_START=0
+ENV_FILE="$ETC_DIR/govhub.env"
 
 die() { echo "error: $*" >&2; exit 1; }
 say() { echo "govhub: $*"; }
@@ -101,6 +102,33 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   exit 0
 fi
 [ "$(id -u)" -eq 0 ] || die "installation needs root; use --check as an unprivileged prerequisite check"
+
+read_env_value() {
+  local file=$1 key=$2
+  awk -F= -v key="$key" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$file"
+}
+check_existing_state_paths() {
+  local configured
+  if [ -f "$ENV_FILE" ]; then
+    configured=$(read_env_value "$ENV_FILE" DASHD_DATA_DIR)
+    [ -z "$configured" ] || [ "$configured" = "$DATA_DIR/dashd" ] || \
+      die "$ENV_FILE keeps DASHD_DATA_DIR=$configured; rerun with --data-dir matching it or migrate the existing state first"
+    configured=$(read_env_value "$ENV_FILE" DB_PATH)
+    [ -z "$configured" ] || [ "$configured" = "$DATA_DIR/bridge/bridge.sqlite" ] || \
+      die "$ENV_FILE keeps DB_PATH=$configured; rerun with --data-dir matching it or migrate the existing state first"
+  fi
+  if [ -f "$ETC_DIR/relay.env" ]; then
+    configured=$(read_env_value "$ETC_DIR/relay.env" DB_PATH)
+    [ -z "$configured" ] || [ "$configured" = "$DATA_DIR/relay/relay.sqlite" ] || \
+      die "$ETC_DIR/relay.env keeps DB_PATH=$configured; rerun with --data-dir matching it or migrate the existing state first"
+  fi
+  if [ -f "$ETC_DIR/issuer.env" ]; then
+    configured=$(read_env_value "$ETC_DIR/issuer.env" DB_PATH)
+    [ -z "$configured" ] || [ "$configured" = "$DATA_DIR/issuer/issuer.sqlite" ] || \
+      die "$ETC_DIR/issuer.env keeps DB_PATH=$configured; rerun with --data-dir matching it or migrate the existing state first"
+  fi
+}
+check_existing_state_paths
 install -d -m 0755 "$APACHE_SITE_DIR"
 
 # Validate values used in generated config. Apache and dash.conf are line-oriented formats.
@@ -151,16 +179,17 @@ if ! (cd "$SOURCE_DIR" && "$NODE_BIN" -e "require('better-sqlite3'); require('ze
 fi
 chown -R govhub:govhub "$SOURCE_DIR/node_modules"
 
-ENV_FILE="$ETC_DIR/govhub.env"
 if [ ! -e "$ENV_FILE" ]; then
+  PLATFORM_NETWORK=$NETWORK
+  [ "$NETWORK" = regtest ] && PLATFORM_NETWORK=testnet
   sed \
-    -e "s|^GOVHUB_SOURCE_DIR=.*|GOVHUB_SOURCE_DIR=$SOURCE_DIR|" \
+    -e 's|^GOVHUB_SOURCE_DIR=.*|GOVHUB_SOURCE_DIR=/opt/govhub|' \
     -e "s|^DASH_NETWORK=.*|DASH_NETWORK=$NETWORK|" \
     -e "s|^CORE_NETWORK=.*|CORE_NETWORK=$NETWORK|" \
-    -e "s|^PLATFORM_NETWORK=.*|PLATFORM_NETWORK=$NETWORK|" \
+    -e "s|^PLATFORM_NETWORK=.*|PLATFORM_NETWORK=$PLATFORM_NETWORK|" \
     -e "s|^DASHD_BIN=.*|DASHD_BIN=$DASHD_BIN|" \
     -e "s|^DASHD_DATA_DIR=.*|DASHD_DATA_DIR=$DATA_DIR/dashd|" \
-    -e "s|^DASHD_CONFIG_TEMPLATE=.*|DASHD_CONFIG_TEMPLATE=$SOURCE_DIR/deploy/dashd/dash.conf|" \
+    -e 's|^DASHD_CONFIG_TEMPLATE=.*|DASHD_CONFIG_TEMPLATE=/opt/govhub/deploy/dashd/dash.conf|' \
     -e "s|^RPC_PASSWORD_FILE=.*|RPC_PASSWORD_FILE=$ETC_DIR/secrets/core_rpc_password|" \
     -e "s|^CORE_RPC_PASSWORD_FILE=.*|CORE_RPC_PASSWORD_FILE=$ETC_DIR/secrets/core_rpc_password|" \
     -e "s|^BRIDGE_IDENTITY_KEY_FILE=.*|BRIDGE_IDENTITY_KEY_FILE=$ETC_DIR/secrets/bridge_identity.json|" \
@@ -170,7 +199,15 @@ if [ ! -e "$ENV_FILE" ]; then
   chmod 0640 "$ENV_FILE"
   say "created $ENV_FILE"
 else
-  say "kept existing $ENV_FILE"
+  # These two paths are managed by the installer and remain valid when the checkout moves.
+  sed -i \
+    -e 's|^GOVHUB_SOURCE_DIR=.*|GOVHUB_SOURCE_DIR=/opt/govhub|' \
+    -e 's|^DASHD_CONFIG_TEMPLATE=.*|DASHD_CONFIG_TEMPLATE=/opt/govhub/deploy/dashd/dash.conf|' \
+    "$ENV_FILE"
+  if [ "$NETWORK" = regtest ] && [ "$(read_env_value "$ENV_FILE" PLATFORM_NETWORK)" = regtest ]; then
+    sed -i 's|^PLATFORM_NETWORK=regtest$|PLATFORM_NETWORK=testnet|' "$ENV_FILE"
+  fi
+  say "kept existing settings in $ENV_FILE and refreshed installer-managed checkout paths"
 fi
 
 install -m 0755 "$DEPLOY_DIR/systemd/dashd-start.sh" /usr/lib/govhub/dashd-start.sh
@@ -256,6 +293,7 @@ if [ -n "$TLS_CERT" ]; then
     ProxyPass / http://127.0.0.1:8787/ retry=0 timeout=60
     ProxyPassReverse / http://127.0.0.1:8787/
     CustomLog /dev/null combined
+    ErrorLogFormat "[%t] [%l] [pid %P] %F: %E: %M"
     ErrorLog syslog:local1
 </VirtualHost>
 </IfModule>
@@ -287,6 +325,7 @@ write_aux_vhost() {
     ProxyPassReverse / http://127.0.0.1:$port/
     LimitRequestBody 1048576
     CustomLog /dev/null combined
+    ErrorLogFormat "[%t] [%l] [pid %P] %F: %E: %M"
     ErrorLog syslog:local1
 </VirtualHost>
 EOF
@@ -315,6 +354,7 @@ EOF
     ProxyPassReverse / http://127.0.0.1:$port/
     LimitRequestBody 1048576
     CustomLog /dev/null combined
+    ErrorLogFormat "[%t] [%l] [pid %P] %F: %E: %M"
     ErrorLog syslog:local1
 </VirtualHost>
 </IfModule>

@@ -28,6 +28,7 @@ AllowEncodedSlashes NoDecode
     ProxyPass        / http://127.0.0.1:@BRIDGE_PORT@/ retry=0 timeout=60
     ProxyPassReverse / http://127.0.0.1:@BRIDGE_PORT@/
     CustomLog /dev/null combined
+    ErrorLogFormat "[%t] [%l] [pid %P] %F: %E: %M"
     ErrorLog syslog:local1
 </VirtualHost>
 
