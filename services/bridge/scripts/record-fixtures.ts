@@ -135,7 +135,6 @@ if (govdatPath) {
     str(GOVDAT_VERSION),
     compactSize(g.erased.length),
     ...g.erased.flatMap((e) => [uint256FromDisplay(e.hash), i64le(e.time)]),
-    u32le(0), compactSize(0), // invalid-vote cache
     u32le(0), compactSize(0), // orphan votes
     compactSize(1),
     uint256FromDisplay(o.object.hash),
