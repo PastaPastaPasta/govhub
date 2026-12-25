@@ -439,11 +439,13 @@ for `mnsync status` to report it synced. Take a backup (section 6), then:
 
 ```sh
 docker compose exec -T dashd cat /home/dash/.dashcore/governance.dat \
-  | docker compose exec -T bridge sh -c 'cat > /tmp/governance.dat && node bin/bridge.mjs backfill --govdat /tmp/governance.dat; rm -f /tmp/governance.dat'
+  | docker compose exec -T bridge sh -c 'cat > /tmp/governance.dat && node bin/bridge.mjs backfill --govdat /tmp/governance.dat; rc=$?; rm -f /tmp/governance.dat; exit $rc'
 ```
 
 The path is `testnet3/governance.dat` below `.dashcore` on testnet. The bridge keeps running. It counts the
-imported votes at the next block, so `backfill` itself can still print the old `coreMismatches`.
+imported votes at the next block, so `backfill` itself can still print the old `coreMismatches`. If it fails
+because the database is locked, nothing was imported: run it again. A second bridge in the stack
+(`bridge-mainnet`, section 13.3) has its own archive: check it and import into it separately.
 
 ### Governance resync (backfill)
 

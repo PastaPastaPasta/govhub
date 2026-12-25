@@ -103,9 +103,12 @@ describe('governance.dat (trimmed copy of the CT 164 mainnet file)', () => {
     const versionEnd = 1 + GOVDAT_MAGIC.length + 4 + 1 + GOVDAT_VERSION_16.length;
     const erasedEnd = versionEnd + 1 + v16.erased.length * 40;
     expect(v16.erased.length).toBeLessThan(0xfd);
-    expect([...body.subarray(erasedEnd, erasedEnd + 5)]).toEqual([0, 0, 0, 0, 0]);
-    const data = Uint8Array.from([...body.subarray(0, versionEnd - GOVDAT_VERSION.length), ...new TextEncoder().encode(GOVDAT_VERSION), ...body.subarray(versionEnd, erasedEnd), ...body.subarray(erasedEnd + 5)]);
-    expect(parseGovernanceDat(Uint8Array.from([...data, ...sha256d(data)]))).toEqual({ ...v16, version: GOVDAT_VERSION });
+    expect([...body.subarray(erasedEnd, erasedEnd + 10)]).toEqual(new Array(10).fill(0));
+    const orphan = v16.objects[0]!.votes[0]!;
+    const orphanCache = [64, 66, 15, 0, 1, ...new Uint8Array(32), ...orphan.raw, ...new Uint8Array(8)];
+    const version = new TextEncoder().encode(GOVDAT_VERSION);
+    const data = Uint8Array.from([...body.subarray(0, versionEnd - version.length), ...version, ...body.subarray(versionEnd, erasedEnd), ...orphanCache, ...body.subarray(erasedEnd + 10)]);
+    expect(parseGovernanceDat(Uint8Array.from([...data, ...sha256d(data)]))).toEqual({ ...v16, version: GOVDAT_VERSION, orphanVotes: [orphan] });
   });
 
   it('rejects an unknown version', () => {
