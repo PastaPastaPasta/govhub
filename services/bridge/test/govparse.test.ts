@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bytesToHex, governanceObjectHash, hexToBytes, sha256d } from '@govhub/verify';
 import { govObjectHash, parseHashBody, parseRawGovObject, parseRawVote, serializeGovObject, serializeVote, voteHash } from '../src/core/govparse.ts';
-import { parseGovernanceDat } from '../src/core/govdat.ts';
+import { GOVDAT_MAGIC, GOVDAT_VERSION, GOVDAT_VERSION_16, parseGovernanceDat } from '../src/core/govdat.ts';
 import { FIXTURES, objectsFixture, votesFixture } from './helpers.ts';
 
 describe('raw governance votes (ZMQ rawgovernancevote, recorded on mainnet)', () => {
@@ -95,6 +95,26 @@ describe('governance.dat (trimmed copy of the CT 164 mainnet file)', () => {
       expect(v.sig.length).toBe(96);
       expect(parseRawVote(v.raw).hash).toBe(v.hash);
     }
+  });
+
+  it('parses version 17 (Core 24), which has no invalid-vote cache, to the same objects and votes', () => {
+    const v16 = parseGovernanceDat(Uint8Array.from(file));
+    const body = file.subarray(0, file.length - 32);
+    const versionEnd = 1 + GOVDAT_MAGIC.length + 4 + 1 + GOVDAT_VERSION_16.length;
+    const erasedEnd = versionEnd + 1 + v16.erased.length * 40;
+    expect(v16.erased.length).toBeLessThan(0xfd);
+    expect([...body.subarray(erasedEnd, erasedEnd + 10)]).toEqual(new Array(10).fill(0));
+    const orphan = v16.objects[0]!.votes[0]!;
+    const orphanCache = [64, 66, 15, 0, 1, ...new Uint8Array(32), ...orphan.raw, ...new Uint8Array(8)];
+    const version = new TextEncoder().encode(GOVDAT_VERSION);
+    const data = Uint8Array.from([...body.subarray(0, versionEnd - version.length), ...version, ...body.subarray(versionEnd, erasedEnd), ...orphanCache, ...body.subarray(erasedEnd + 10)]);
+    expect(parseGovernanceDat(Uint8Array.from([...data, ...sha256d(data)]))).toEqual({ ...v16, version: GOVDAT_VERSION, orphanVotes: [orphan] });
+  });
+
+  it('rejects an unknown version', () => {
+    const body = Uint8Array.from(file.subarray(0, file.length - 32));
+    body[GOVDAT_MAGIC.length + 5 + GOVDAT_VERSION_16.length] = '8'.charCodeAt(0);
+    expect(() => parseGovernanceDat(Uint8Array.from([...body, ...sha256d(body)]))).toThrow(/unsupported governance.dat version "CGovernanceManager-Version-18"/);
   });
 
   it('rejects a corrupted file (checksum) and a wrong magic', () => {

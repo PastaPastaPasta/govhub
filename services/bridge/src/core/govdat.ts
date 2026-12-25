@@ -7,9 +7,10 @@
 // Layout (Dash Core, src/):
 //  CFlatDB file           flat-database.h:40-60 (write) / :100-150 (read): data || SHA256d(data)
 //    data               = string("magicGovernanceCache") | 4-byte network magic | GovernanceStore
-//  GovernanceStore        governance/governance.h:201-237 ("CGovernanceManager-Version-16")
-//    string version | mapErasedGovernanceObjects map<uint256,int64> | CacheMap<uint256,CGovernanceVote> (always written
-//    empty) | CacheMultiMap<uint256,OrphanVote> | mapObjects map<uint256, shared_ptr<CGovernanceObject>> | (more, not read)
+//  GovernanceStore        governance/governance.h:201-230 (v24.0.7, "CGovernanceManager-Version-17")
+//    string version | mapErasedGovernanceObjects map<uint256,int64> | CacheMultiMap<uint256,OrphanVote> |
+//    mapObjects map<uint256, shared_ptr<CGovernanceObject>> | (more, not read)
+//    Version 16 (up to v23.1) also has a CacheMap<uint256,CGovernanceVote>, always written empty, before the orphan votes.
 //  CacheMap/CacheMultiMap cachemap.h:153-157, cachemultimap.h:195-199: uint32 nMaxSize | list<CacheItem{key, value}>
 //  OrphanVote             governance/governance.h:44-54: vote | int64 expiration
 //  CGovernanceObject      governance/object.h:294-317 (SER_DISK): Governance::Object | int64 nDeletionTime | bool fExpired |
@@ -20,7 +21,8 @@ import { Reader, bytesEqual, bytesToHex, sha256d, uint256ToDisplay } from '@govh
 import { govObjectHash, readGovObject, readVote, serializeGovObject, serializeVote, type Outpoint, type ParsedGovObject, type ParsedVote } from './govparse.ts';
 
 export const GOVDAT_MAGIC = 'magicGovernanceCache';
-export const GOVDAT_VERSION = 'CGovernanceManager-Version-16';
+export const GOVDAT_VERSION = 'CGovernanceManager-Version-17';
+export const GOVDAT_VERSION_16 = 'CGovernanceManager-Version-16';
 export const NETWORK_MAGIC: Record<string, string> = { mainnet: 'bf0c6bbd', testnet: 'cee2caff', regtest: 'fcc1b7dc', devnet: 'e2caffce' };
 
 export interface GovDatCurrentVote {
@@ -67,18 +69,20 @@ export function parseGovernanceDat(file: Uint8Array): GovDat {
   const netMagic = bytesToHex(r.bytes(4));
   const network = Object.entries(NETWORK_MAGIC).find(([, m]) => m === netMagic)?.[0] ?? `unknown(${netMagic})`;
   const version = readString(r);
-  if (version !== GOVDAT_VERSION) throw new Error(`unsupported governance.dat version ${JSON.stringify(version)} (expected ${GOVDAT_VERSION})`);
+  if (version !== GOVDAT_VERSION && version !== GOVDAT_VERSION_16) throw new Error(`unsupported governance.dat version ${JSON.stringify(version)} (expected ${GOVDAT_VERSION} or ${GOVDAT_VERSION_16})`);
 
   const erased: GovDat['erased'] = [];
   for (let i = 0, n = r.compactSize(); i < n; i++) {
     const hash = uint256ToDisplay(r.bytes(32));
     erased.push({ hash, time: Number(r.i64()) });
   }
-  // historical invalid-vote cache (written empty, governance.h:205-206)
-  r.u32();
-  for (let i = 0, n = r.compactSize(); i < n; i++) {
-    r.bytes(32);
-    readVote(r, false);
+  if (version === GOVDAT_VERSION_16) {
+    // historical invalid-vote cache
+    r.u32();
+    for (let i = 0, n = r.compactSize(); i < n; i++) {
+      r.bytes(32);
+      readVote(r, false);
+    }
   }
   // orphan votes
   const orphanVotes: ParsedVote[] = [];

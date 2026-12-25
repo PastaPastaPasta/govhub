@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compactSize, concatBytes, hexToBytes, i32le, i64le, sha256d, u32le, uint256FromDisplay } from '@govhub/verify';
 import { loadConfig } from '../src/config.ts';
-import { parseGovernanceDat, GOVDAT_MAGIC, GOVDAT_VERSION, NETWORK_MAGIC } from '../src/core/govdat.ts';
+import { parseGovernanceDat, GOVDAT_MAGIC, GOVDAT_VERSION_16, NETWORK_MAGIC } from '../src/core/govdat.ts';
 import { serializeVote } from '../src/core/govparse.ts';
 import { CoreRpc } from '../src/core/rpc.ts';
 import type { GovObjectRow, MnEntryRow, TallyRow, VoteRow } from '../src/archive/db.ts';
@@ -132,7 +132,7 @@ if (govdatPath) {
   const parts: Uint8Array[] = [
     str(GOVDAT_MAGIC),
     hexToBytes(NETWORK_MAGIC.mainnet!),
-    str(GOVDAT_VERSION),
+    str(GOVDAT_VERSION_16),
     compactSize(g.erased.length),
     ...g.erased.flatMap((e) => [uint256FromDisplay(e.hash), i64le(e.time)]),
     u32le(0), compactSize(0), // invalid-vote cache

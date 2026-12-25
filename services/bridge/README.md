@@ -191,7 +191,7 @@ accepted: object.cpp:476-478) and on disk in `governance.dat`. So:
    (`zmqpub*hwm`, all four topics). The listener reports every ZMQ sequence gap (a restart resets Core's counters, which
    also shows as a gap).
 3. Or import a copy of `governance.dat` (`bridge backfill --govdat FILE`): its vote files hold the signed votes Core
-   counts (read-only parser, `src/core/govdat.ts`, format CGovernanceManager-Version-16). Never point it at the live file.
+   counts (read-only parser, `src/core/govdat.ts`, format CGovernanceManager-Version-17 of Core 24, and 16 of Core 23). Never point it at the live file.
 
 `bridge verify` re-checks everything afterwards.
 

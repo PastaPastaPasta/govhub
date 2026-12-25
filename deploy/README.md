@@ -412,8 +412,8 @@ its health check fails. After upgrading such a node, `getchaintips` should show 
 `active` again (24.0.6 re-validated it at start-up on the reference deploy; otherwise run `reconsiderblock <its hash>`).
 Header sync can then stall on an old peer that is stuck too: run `getpeerinfo` and `disconnectnode "" <id>` for the peers
 on 23.x (each through `docker compose exec dashd dash-cli -conf=/tmp/dash.conf`). The bridge reconnects to ZMQ on its own
-(votes published during the restart are recovered through RPC reconciliation, except superseded
-ones).
+(objects published meanwhile are recovered through RPC reconciliation; votes are not, see "Votes missed
+during a bridge restart" below).
 
 **Bridge.**
 
@@ -425,6 +425,27 @@ docker compose up -d bridge
 
 Schema migrations are forward-only. Do not run an older image against a database a newer one has
 touched; restore the backup instead.
+
+### Votes missed during a bridge restart
+
+Core announces a signed vote on ZMQ once and never returns its signature over RPC, so a vote that arrives in
+the seconds a bridge is being recreated is missing from its archive. The bridge then counts less than Core
+and holds that proposal's tally until the vote is imported. After every bridge restart, check
+`.tallies.coreMismatches` in `/v1/status`: it should be 0 once the first tally ran.
+
+`governance.dat` has the signed votes, but dashd writes it only when it stops. If dashd has stopped cleanly
+since the missed vote, import the file as it is; otherwise run `docker compose restart dashd` first and wait
+for `mnsync status` to report it synced. Take a backup (section 6), then:
+
+```sh
+docker compose exec -T dashd cat /home/dash/.dashcore/governance.dat \
+  | docker compose exec -T bridge sh -c 'cat > /tmp/governance.dat && node bin/bridge.mjs backfill --govdat /tmp/governance.dat; rc=$?; rm -f /tmp/governance.dat; exit $rc'
+```
+
+The path is `testnet3/governance.dat` below `.dashcore` on testnet. The bridge keeps running. It counts the
+imported votes at the next block, so `backfill` itself can still print the old `coreMismatches`. If it fails
+because the database is locked, nothing was imported: run it again. A second bridge in the stack
+(`bridge-mainnet`, section 13.3) has its own archive: check it and import into it separately.
 
 ### Governance resync (backfill)
 
