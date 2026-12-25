@@ -109,7 +109,11 @@ export class Bridge {
       this.core.blockchainSynced = !!sync.IsBlockchainSynced;
       this.ingest.chainSynced = this.core.blockchainSynced;
       this.core.governanceSynced = !!sync.IsSynced;
-      if (!this.core.version) this.core.version = (await this.rpc.getNetworkInfo()).subversion;
+      try {
+        this.core.version = (await this.rpc.getNetworkInfo()).subversion;
+      } catch {
+        /* only shown in /v1/status: keep the last known version rather than stop the cycle */
+      }
       try {
         const idx = await this.rpc.getIndexInfo();
         this.core.txindexSynced = idx.txindex ? idx.txindex.synced : false;
