@@ -261,6 +261,7 @@ describe('final tally of a proposal that expired while its tally was held (mainn
     expect((await w.publish()).adopted).toBe(1);
     await w.publish();
     expect(w.doc()).toMatchObject({ revision: 1, data: newer });
+    await expect(w.pub.correctFinal(prop.govHash, { write: true })).rejects.toThrow(/newer final tally/);
     expect(w.fake.writes.slice(before).filter((x) => x.type === 'tally')).toEqual([]);
   });
 
@@ -351,6 +352,10 @@ describe('final tally of a proposal that expired while its tally was held (mainn
       expect(await w.pub.correctFinal(prop.govHash, { write: true })).toMatchObject({ result: 'unchanged', revision: 2 });
       expect(w.fake.writes.length).toBe(before);
       expect(await w.pub.correctFinal(prop.govHash, { write: true, restore: true })).toMatchObject({ result: 'replaced', revision: 3 });
+      // the same for an interrupted rollback: the same command again records it
+      w.b.db.prepare("UPDATE platform_docs SET revision = 2 WHERE doc_type = 'tally'").run();
+      expect(await w.pub.correctFinal(prop.govHash, { write: true, restore: true })).toMatchObject({ result: 'unchanged', revision: 3 });
+      expect(await w.pub.correctFinal(prop.govHash, { write: true })).toMatchObject({ result: 'replaced', revision: 4 });
     });
   });
 });

@@ -462,6 +462,7 @@ export class Publisher {
     const out: FinalCorrection = { govHash: hash, docId: doc.id, revision: doc.revision, current: plain(onPlatform), next: plain(f.props), result: 'unchanged' };
     const same = canonical(onPlatform, VOLATILE.tally) === canonical(f.props, VOLATILE.tally);
     if (!same && doc.revision !== rec.revision) throw new Error(`the archive has revision ${rec.revision} of ${doc.id}, Platform has ${doc.revision} with other numbers: not touching it`);
+    if (!same && !opts.restore && Number(onPlatform.asOfHeight) > Number(f.props.asOfHeight)) throw new Error(`Platform has a newer final tally (block ${onPlatform.asOfHeight}) than the archive (block ${f.props.asOfHeight}): not touching it`);
     // the archive catches up with Platform, also when an earlier write landed although it failed or was interrupted
     if (opts.write) this.save('tally', hash, doc.id, doc.revision, onPlatform, rec.published_at);
     if (same) return out;
