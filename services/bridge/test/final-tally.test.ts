@@ -166,10 +166,27 @@ describe('final tally of a proposal that expired while its tally was held (mainn
     ['a later record made before the end', -600],
   ])('votes that arrived after the last comparison with Core hold the final tally: %s', async (_name, afterEnd) => {
     const w = world();
-    w.block('agrees');
+    // the record is hours older than those votes: an unchanged tally is not stored again
+    const recordedAt = Math.max(...prop.votes.map((v) => parseRawVote(hexToBytes(v.rawHex)).time));
+    w.block('agrees', recordedAt);
     await w.publish();
     w.receive([early!, ...missed]);
+    for (const v of [early!, ...missed]) w.b.db.prepare('UPDATE votes SET time = ? WHERE hash = ?').run(recordedAt + 7200, v.hash);
     if (afterEnd !== null) w.block('gone', w.end + afterEnd);
+    w.expire();
+    expect((await w.publish()).finalsHeld).toBe(1);
+    expect(w.doc()).toBeUndefined();
+  });
+
+  it.each([
+    ['not checked yet', { sig_status: 'pending', signer_keyid: null }],
+    ['by a voting key that is not in the list of the last comparison', { sig_status: 'valid', signer_keyid: '00'.repeat(20) }],
+  ])('a later vote the recount cannot count holds the final tally: %s', async (_name, state) => {
+    const w = world();
+    w.block('agrees', early!.time - 7200);
+    await w.publish();
+    w.receive([early!]);
+    w.b.db.prepare('UPDATE votes SET sig_status = ?, signer_keyid = ? WHERE hash = ?').run(state.sig_status, state.signer_keyid, early!.hash);
     w.expire();
     expect((await w.publish()).finalsHeld).toBe(1);
     expect(w.doc()).toBeUndefined();
@@ -256,6 +273,8 @@ describe('final tally of a proposal that expired while its tally was held (mainn
       const wrong = { ...w.doc()!.data };
       expect((await w.publish()).finalsHeld).toBe(0);
       expect(w.doc()!.revision).toBe(1);
+
+      await expect(w.pub.correctFinal(prop.govHash, { write: true, restore: true })).rejects.toThrow(/nothing to restore/);
 
       const [writes, rows] = [w.fake.writes.length, tallies(w)];
       const dry = await w.pub.correctFinal(prop.govHash, { write: false });

@@ -20,7 +20,7 @@ commands:
   correct-final <govHash> [--restore] [--write]
                            an ended proposal's final tally that was published from an outdated entry: show the document and
                            its correction from the archive (dry run); --write replaces the document;
-                           --restore goes back to the numbers published before the correction
+                           --restore puts back the document the last correction replaced
   verify [--no-core]       recompute hashes, signatures, collateral and tallies from the archive and diff against Core
   backup <file>            online, consistent copy of the SQLite archive (safe while \`run\` is writing)
   healthcheck              exit 0 if GET /v1/status on HTTP_PORT answers 200 and Core's tip is not stale

@@ -13,7 +13,7 @@
 //  - `proposal.url` absent (mainnet gov.json): the slim proposal; url, payment address/amount and start are in dataHex only.
 import { createHash } from 'node:crypto';
 import { bytesToHex, decodeTallySet, paginateTallySet, TALLY_SET_FIELDS, TALLY_SET_MAX_PAGES, tallySetFields, type TallySetEntry } from '@govhub/verify';
-import type { DB, GovObjectRow, PlatformDocRow, TallySetEntryRow } from '../archive/db.ts';
+import { recordEvent, type DB, type GovObjectRow, type PlatformDocRow, type TallySetEntryRow } from '../archive/db.ts';
 import type { BridgeConfig } from '../config.ts';
 import { errText, log, nowS } from '../log.ts';
 import { MnListCache } from '../mnlist.ts';
@@ -120,6 +120,11 @@ export function retiredTallyProps(r: PlatformDocRow): Record<string, unknown> | 
   const m = new Map(JSON.parse(r.content_json) as Array<[string, unknown]>);
   if (!m.has('govHash') || !m.has('voteSetHash')) return null;
   if (String(m.get('rank')) === '0' && m.get('inNextBudget') === false) return null;
+  return { ...storedTallyProps(m), rank: 0n, inNextBudget: false };
+}
+
+/** `tally` properties from their stored text (`canonical`, `plain`). */
+function storedTallyProps(m: ReadonlyMap<string, unknown>): Record<string, unknown> {
   const big = (k: string) => BigInt(String(m.get(k)));
   return {
     govHash: displayHashBytes(String(m.get('govHash'))),
@@ -131,8 +136,8 @@ export function retiredTallyProps(r: PlatformDocRow): Record<string, unknown> | 
     noCount: big('noCount'),
     abstainCount: big('abstainCount'),
     voteSetHash: displayHashBytes(String(m.get('voteSetHash'))),
-    rank: 0n,
-    inNextBudget: false,
+    rank: big('rank'),
+    inNextBudget: m.get('inNextBudget') === true,
     margin: big('margin'),
   };
 }
@@ -426,7 +431,7 @@ export class Publisher {
 
   /**
    * Corrects a final tally this bridge already published from an outdated entry (`bridge correct-final`). Without `write` nothing is
-   * written, to Platform or the archive. `restore` goes back to the last packed entry, which is what was published before.
+   * written, to Platform or the archive. `restore` puts back the document the last correction replaced.
    */
   async correctFinal(hash: string, opts: { write: boolean; restore?: boolean }): Promise<FinalCorrection> {
     const r = this.db.prepare('SELECT * FROM tally_set_entries WHERE contract_id = ? AND gov_hash = ?').get(this.platform.contractId, hash) as TallySetEntryRow | undefined;
@@ -434,8 +439,12 @@ export class Publisher {
     if (!r || r.finalized_at === null || !rec) throw new Error(`no final tally of ${hash} published by this bridge: nothing to correct`);
     const doc = await this.lookup('tally', hash);
     if (!doc || doc.id !== rec.doc_id) throw new Error(`the archive has document ${rec.doc_id}, Platform has ${doc?.id ?? 'none'}: not touching it`);
-    const published = finalTallyProps(JSON.parse(r.entry_json) as TallySetEntry, r.as_of_height);
-    const f = opts.restore ? { props: published } : this.finalTally(hash, published);
+    let f: FinalTally | { held: string };
+    if (opts.restore) {
+      const e = this.db.prepare("SELECT detail FROM events WHERE kind = 'final-tally-correction' AND json_extract(detail, '$.docId') = ? ORDER BY id DESC LIMIT 1").get(doc.id) as { detail: string } | undefined;
+      if (!e) throw new Error(`the final tally of ${hash} was never corrected: nothing to restore`);
+      f = { props: storedTallyProps(new Map(Object.entries((JSON.parse(e.detail) as { replaced: Record<string, unknown> }).replaced))) };
+    } else f = this.finalTally(hash, finalTallyProps(JSON.parse(r.entry_json) as TallySetEntry, r.as_of_height));
     if ('held' in f) throw new Error(`no confirmed final tally: ${f.held}`);
     const next = plain(f.props);
     // what readers see now, from the proved read
@@ -448,6 +457,8 @@ export class Publisher {
     }
     if (doc.revision !== rec.revision) throw new Error(`the archive has revision ${rec.revision} of ${doc.id}, Platform has ${doc.revision} with other numbers: not touching it`);
     if (!opts.write) return { ...out, result: 'dry-run' };
+    // before the write, so an interrupted one can be undone too
+    if (!opts.restore) recordEvent(this.db, 'final-tally-correction', { govHash: hash, docId: doc.id, revision: doc.revision, replaced: current });
     const result = await this.writeFinal(hash, f, 0);
     return { ...out, result, revision: this.record('tally', hash)!.revision };
   }

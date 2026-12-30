@@ -450,7 +450,8 @@ because the database is locked, nothing was imported: run it again. A second bri
 Import before the proposal ends if you can. Core deletes an expired proposal with its votes after about ten minutes, and
 `coreMismatches` no longer counts it. `.publish.last.finalsHeld` does: the number of ended proposals whose final tally
 waits for such votes (`docker compose logs bridge | grep "final tally held back"` names them). A `governance.dat` written
-before the proposal was deleted still has them. The bridge publishes the final tally by itself after the import. Not
+before the proposal was deleted still has them. The bridge publishes the final tally by itself after the import, unless a
+voter changed its voting key or left the masternode list since: its vote no longer verifies then, and the tally stays held. Not
 counted: a proposal whose tally was never published before it ended (it gets no final tally), and votes cast while the
 bridge was down until after the proposal was deleted (its last tally before that is published).
 
@@ -486,7 +487,8 @@ mutable and only the bridge identity can write it, so the document can be replac
    `/v1/proposals/$HASH/votes?height=2594502` returns the `voteSetHash` of `next`, so readers can recount it.
 
 **What it writes.** One replace of the existing `tally` document (same id), signed by the bridge identity, and in the archive one
-`tallies` record with its vote set, the document's `platform_docs` row and a `publish_log` line. Nothing else changes, and the
+`tallies` record with its vote set, the document's `platform_docs` row, a `publish_log` line and an event with the replaced
+numbers, for the rollback. Nothing else changes, and the
 bridge keeps running. It refuses when the recount is not exactly what Core reported, when the bridge published no final tally
 for the proposal, or when Platform's revision is not the archive's.
 
