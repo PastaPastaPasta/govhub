@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { bytesToHex, TALLY_SET_ENTRY_BYTES, TALLY_SET_HEADER_BYTES } from '@govhub/verify';
 import type { GovObjectRow } from '../src/archive/db.ts';
 import { PlatformClient } from '../src/publish/platform.ts';
-import { proposalProps, tallyProps, tallySetEntry, tallySetProps } from '../src/publish/publisher.ts';
-import type { ComputedTally } from '../src/tally.ts';
+import { proposalProps, tallyProps, tallySetProps } from '../src/publish/publisher.ts';
+import { tallySetEntry, type ComputedTally } from '../src/tally.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const contractsDir = join(here, '../../../packages/contracts-v1');

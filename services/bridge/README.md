@@ -48,6 +48,7 @@ The image runs as uid 1000 (`node`), keeps state in `/data` (owned by that user)
 | `bridge run` | ZMQ listener + reconcile + tallies + publishing (unless `PUBLISH=0`) + HTTP API, until SIGTERM. Retries Core with backoff forever: it may start before dashd is up or synced |
 | `bridge backfill [--govdat FILE]` | one RPC reconciliation pass (objects, collateral, MN list, budget, tallies vs Core); `--govdat` imports objects and signed votes from a **copy** of dashd's `governance.dat` |
 | `bridge publish --once [--force]` | one refresh + publish pass; `--force` ignores the replace throttle |
+| `bridge correct-final GOVHASH [--restore] [--write]` | an ended proposal's final tally published from an outdated entry: prints the document and its correction from the archive; `--write` replaces the document, `--restore` goes back to the earlier numbers (deploy/README.md "Correcting a published final tally") |
 | `bridge verify [--no-core]` | recompute hashes, signatures, collateral and tallies from the archive; diff against the stored verdicts and Core; exit 1 on any difference |
 | `bridge backup FILE` | online SQLite backup (consistent while `run` writes) |
 | `bridge healthcheck` | exit 0 if `GET /v1/status` on `HTTP_PORT` answers 200 |
@@ -133,7 +134,7 @@ behind a tunnel or proxy.
 | `budget_snapshots`, `superblocks` | `getgovernanceinfo` + `getsuperblockbudget`; per past superblock what its coinbase actually paid against the winning trigger |
 | `tallies`, `vote_sets` | every distinct tally with its Core comparison; each distinct counted vote set once, keyed by `voteSetHash` |
 | `platform_docs`, `publish_log` | what was published (id, revision, content) and every write attempt |
-| `tally_set_entries` | each proposal's entry as last published in `talliesSet`, the source of its final `tally`; `finalized_at` once that is written |
+| `tally_set_entries` | each proposal's entry as last published in `talliesSet`; `finalized_at` once its final `tally` is written |
 | `events`, `bad_messages` | ZMQ gaps, mismatches, invalid signatures; unparseable ZMQ bodies verbatim |
 
 **At ingest** (`src/ingest.ts`):
@@ -208,9 +209,15 @@ sight, then replaced when an entry changes (not for `asOfHeight` alone), at most
 the record stored at the page's own height changed); a tally Core disagrees with is left out, and a threshold mismatch or a
 missing Core comparison leaves the whole set as it is that run. Only a stored run is published, never a live vote refresh
 (`TallyRun.persisted`). Final tallies: only for proposals on Platform, at most `MAX_FINALS_PER_RUN` (10) a run. A fresh
-archive adopts only `talliesSet` pages its own identity owns, and remembers only entries of proposals it knows. When a proposal leaves the active set its final tally (its last published entry, `rank` 0,
+archive adopts only `talliesSet` pages its own identity owns, and remembers only entries of proposals it knows. When a proposal leaves the active set its final tally (`rank` 0,
 `inNextBudget` false) is written once as a per-proposal `tally` for the Past list; a `tally` from before the update is
-replaced the same way. `cycle` (per superblock height): the next superblock (live, replaced as it fills, `estTime`
+replaced the same way. The final tally (`src/publish/final.ts`) is the last one compared with Core, which can be newer than the
+last published entry. The bridge counts it again from the archive, at the same block and masternode list, and publishes only
+if the counts and the vote set are exactly what Core reported then. If Core disagreed when the proposal ended, or votes arrived
+after the last comparison, nothing is published: `publish.last.finalsHeld` in `/v1/status` counts it and the log says why.
+Importing the missing votes settles the first kind (a record keeps up to 20 missing and 20 extra vote hashes; with more, the
+final stays held). The second stays held, because Core's count with those votes is not known. (So does the rare
+proposal with a vote whose masternode changed its voting key or left right after voting, before the next comparison.) `cycle` (per superblock height): the next superblock (live, replaced as it fills, `estTime`
 ignored for change detection) and the last one with `paid` = trigger payments found in its coinbase. Hashes are stored in
 RPC/display byte order (contracts-v1 README). Restart-safe: without a local record the document is looked up on its
 unique index (G1/G5b/G8b/G6b, base64 `where` values, PV13 query rules) and adopted; a failed create re-queries before

@@ -1,11 +1,13 @@
-// bridge CLI: run | backfill | publish --once | verify | healthcheck
+// bridge CLI: run | backfill | publish --once | correct-final | verify | backup | healthcheck
 import { readFileSync } from 'node:fs';
 import { serve } from '@hono/node-server';
 import { createApi } from './api/server.ts';
 import { openArchive } from './archive/db.ts';
 import { Bridge } from './bridge.ts';
-import { describeConfig, loadConfig } from './config.ts';
+import { describeConfig, loadConfig, readIdentityKeyFile } from './config.ts';
 import { errText, log } from './log.ts';
+import { PlatformClient } from './publish/platform.ts';
+import { Publisher } from './publish/publisher.ts';
 import { verifyArchive } from './verify.ts';
 
 const USAGE = `usage: bridge <command> [options]
@@ -15,6 +17,10 @@ commands:
   backfill [--govdat F]    one reconciliation pass over RPC (objects, collateral, MN list, budget);
                            --govdat imports objects and signed votes from a COPY of dashd's governance.dat
   publish --once [--force] one refresh + publish pass (--force ignores the replace throttle)
+  correct-final <govHash> [--restore] [--write]
+                           an ended proposal's final tally that was published from an outdated entry: show the document and
+                           its correction from the archive (dry run); --write replaces the document;
+                           --restore puts back the document the last correction replaced
   verify [--no-core]       recompute hashes, signatures, collateral and tallies from the archive and diff against Core
   backup <file>            online, consistent copy of the SQLite archive (safe while \`run\` is writing)
   healthcheck              exit 0 if GET /v1/status on HTTP_PORT answers 200 and Core's tip is not stale
@@ -144,6 +150,26 @@ async function main(): Promise<number> {
       return s && s.failed === 0 ? 0 : 1;
     } finally {
       bridge.close();
+    }
+  }
+
+  if (cmd === 'correct-final') {
+    const hash = (args[0] ?? '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(hash)) {
+      console.error('usage: bridge correct-final <govHash> [--restore] [--write]');
+      return 2;
+    }
+    const write = flag(args, '--write');
+    const db = openArchive(cfg.dbPath);
+    try {
+      // no Core needed, and the dry run needs no key either
+      const platform = new PlatformClient(cfg.platformNetwork, cfg.publish.govContractId);
+      if (write) await platform.loadIdentity(readIdentityKeyFile(cfg.publish.identityKeyFile));
+      else await platform.connect();
+      console.log(JSON.stringify(await new Publisher(db, platform, cfg).correctFinal(hash, { write, restore: flag(args, '--restore') }), null, 2));
+      return 0;
+    } finally {
+      db.close();
     }
   }
 

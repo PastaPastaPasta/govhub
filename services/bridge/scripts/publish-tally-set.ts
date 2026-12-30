@@ -17,8 +17,8 @@ import { TALLY_SET_ENTRY_BYTES, TALLY_SET_HEADER_BYTES } from '@govhub/verify';
 import { openArchive } from '../src/archive/db.ts';
 import { loadConfig } from '../src/config.ts';
 import { displayHashB64, PlatformClient } from '../src/publish/platform.ts';
-import { Publisher, tallySetEntry, tallySetProps } from '../src/publish/publisher.ts';
-import type { ComputedTally } from '../src/tally.ts';
+import { Publisher, tallySetProps } from '../src/publish/publisher.ts';
+import { tallySetEntry, type ComputedTally } from '../src/tally.ts';
 import { identityKeyFromArg } from './identity-key-arg.ts';
 
 const [base, keyArg, ...flags] = process.argv.slice(2);

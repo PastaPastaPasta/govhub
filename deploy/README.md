@@ -447,6 +447,58 @@ imported votes at the next block, so `backfill` itself can still print the old `
 because the database is locked, nothing was imported: run it again. A second bridge in the stack
 (`bridge-mainnet`, section 13.3) has its own archive: check it and import into it separately.
 
+Import before the proposal ends if you can. Core deletes an expired proposal with its votes after about ten minutes, and
+`coreMismatches` no longer counts it. `.publish.last.finalsHeld` does: the number of ended proposals whose final tally
+waits for such votes (`docker compose logs bridge | grep "final tally held back"` names them). A `governance.dat` written
+before the proposal was deleted still has them. The bridge publishes the final tally by itself after the import. It stays
+held if a voter changed its voting key or left the masternode list since (its vote no longer verifies), or if more than 20
+votes were missing (the archive then doesn't have Core's whole vote set to check against).
+
+`finalsHeld` doesn't count a proposal whose tally was never published before it ended: it gets no final tally. Nor can the
+bridge see votes cast while it was down until after the proposal was deleted: its last tally before that is published.
+
+### Correcting a published final tally
+
+Bridges before this section existed published the last entry from before a hold as the final tally. The `tally` type is
+mutable and only the bridge identity can write it, so the document can be replaced. Known case, mainnet
+`aaf6cfcd97980be7a7483859c24aaa01b1bdcd12e045ca3db9bc7c69835766ec` (yes/no/abstain):
+
+| | Votes | `asOfHeight` | `margin` | `voteSetHash` |
+|---|---|---|---|---|
+| Published, revision 1 | 220/61/1 | 2589549 | -158 | `17c8c5dd…` |
+| Correction | 325/61/0 | 2594502 | -59 | `cc829f1c…` |
+
+1. Deploy a version with `correct-final` to that bridge (section 7, service `bridge-mainnet`), then back up its archive with
+   `BACKUP_SERVICE=bridge-mainnet deploy/scripts/backup.sh /opt/govhub-mainnet-backups 30`, from the repository root. The
+   archive needs the missing votes: for the known case they were imported on 2026-12-26.
+2. Dry run. It writes nothing to Platform and changes no tally. `next` must show the numbers expected, `result` is `dry-run`:
+
+   ```sh
+   HASH=aaf6cfcd97980be7a7483859c24aaa01b1bdcd12e045ca3db9bc7c69835766ec
+   docker compose exec -T bridge-mainnet node bin/bridge.mjs correct-final $HASH
+   ```
+
+3. Write it. `result` is `replaced` and `revision` one higher. If it fails or is interrupted,
+   run the same command again. `unchanged` means that the first write did land:
+
+   ```sh
+   docker compose exec -T bridge-mainnet node bin/bridge.mjs correct-final $HASH --write
+   ```
+
+4. Check: the dry run now says `unchanged`, and
+   `/v1/proposals/$HASH/votes?height=2594502` returns the `voteSetHash` of `next`, so readers can recount it.
+
+**What it writes.** One replace of the existing `tally` document (same id), signed by the bridge identity, and in the archive one
+`tallies` record with its vote set, the document's `platform_docs` row, a `publish_log` line and an event with the replaced
+numbers, for the rollback. Nothing else changes, and the bridge keeps running. It refuses when the recount is not exactly what Core reported, when the bridge published no final tally
+for the proposal, or when Platform's revision is not the archive's.
+
+**Cost.** About 0.00003 DASH: per-proposal `tally` replaces cost 2.3 to 3.4 million credits on testnet (10^11 credits = 1 DASH).
+
+**Rollback.** `correct-final $HASH --restore --write` puts the earlier numbers back, as a new revision at the same cost. If a
+command was interrupted, first run that same command again: it records what landed.
+The added archive record is a correct one and can stay.
+
 ### Governance resync (backfill)
 
 Use this when the archive is missing votes Core still has: a new bridge on an old node, a bridge

@@ -176,8 +176,10 @@ required. Index: `byGovHash` unique `[govHash]`.
 | G5 | tallies of the visible proposals (<= 100) | `govHash in [<b64>, ...]` | `[[govHash, asc]]` |
 
 Since `talliesSet`, the bridge writes a `tally` only for a proposal that left the active set: its final
-tally, once, from its last packed entry (same numbers, same `asOfHeight`), with `rank` 0 and `inNextBudget`
-false so nothing shows a stale "will be funded". This is what the Past list reads (G5). On a contract
+tally, once: the last tally Core agreed with, at its own `asOfHeight`, with `rank` 0 and `inNextBudget`
+false so nothing shows a stale "will be funded". If Core disagreed when the proposal ended, there is no `tally`
+until the bridge has the missing votes. A wrong one can be replaced (the type is mutable): deploy/README.md
+"Correcting a published final tally". This is what the Past list reads (G5). On a contract
 without `talliesSet` (none left after the 2026-10-25 updates) it is still one replaced `tally` per proposal.
 
 ### `talliesSet` (mutable, deletable), added 2026-10-25
