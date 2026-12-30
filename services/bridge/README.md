@@ -216,7 +216,8 @@ last published entry. The bridge counts it again from the archive, at the same b
 if the counts and the vote set are exactly what Core reported then. If Core disagreed when the proposal ended, or votes arrived
 after the last comparison, nothing is published: `publish.last.finalsHeld` in `/v1/status` counts it and the log says why.
 Importing the missing votes settles the first kind (a record keeps up to 20 missing and 20 extra vote hashes; with more, the
-final stays held). The second stays held, because Core's count with those votes is not known. `cycle` (per superblock height): the next superblock (live, replaced as it fills, `estTime`
+final stays held). The second stays held, because Core's count with those votes is not known. (So does the rare
+proposal with a vote whose masternode changed its voting key or left right after voting, before the next comparison.) `cycle` (per superblock height): the next superblock (live, replaced as it fills, `estTime`
 ignored for change detection) and the last one with `paid` = trigger payments found in its coinbase. Hashes are stored in
 RPC/display byte order (contracts-v1 README). Restart-safe: without a local record the document is looked up on its
 unique index (G1/G5b/G8b/G6b, base64 `where` values, PV13 query rules) and adopted; a failed create re-queries before

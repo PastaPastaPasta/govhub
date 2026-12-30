@@ -157,6 +157,10 @@ export interface FinalCorrection {
   result: 'dry-run' | Awaited<ReturnType<Publisher['upsert']>>;
 }
 
+/** `tally` properties from a document as a proved read renders it (bytes base64). */
+const docTallyProps = (d: PlatformDoc): Record<string, unknown> =>
+  storedTallyProps(new Map(Object.entries(d.data).map(([k, v]) => [k, k === 'govHash' || k === 'voteSetHash' ? Buffer.from(String(v), 'base64').toString('hex') : v])));
+
 /** Document fields as text and booleans, bytes as hex, sorted by name: comparable and printable. */
 const plain = (props: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.keys(props).sort().map((k) => [k, props[k] instanceof Uint8Array ? bytesToHex(props[k]) : typeof props[k] === 'boolean' ? props[k] : String(props[k])]));
@@ -425,6 +429,14 @@ export class Publisher {
 
   /** Writes a final tally, after storing the recount behind it (readers recount the document against the stored record). */
   private async writeFinal(hash: string, f: FinalTally, minIntervalSec: number): ReturnType<Publisher['upsert']> {
+    if (!this.record('tally', hash)) {
+      // an archive restored from an old backup: a newer final tally on Platform stays
+      const d = await this.lookup('tally', hash);
+      if (d && Number(d.data.rank) === 0 && d.data.inNextBudget === false && Number(d.data.asOfHeight) > Number(f.props.asOfHeight)) {
+        this.save('tally', hash, d.id, d.revision, docTallyProps(d));
+        return 'adopted';
+      }
+    }
     if (f.recount) storeTally(this.db, f.recount.tally, f.recount.cmp);
     return this.upsert('tally', hash, f.props, { minIntervalSec });
   }
@@ -446,19 +458,16 @@ export class Publisher {
       f = { props: storedTallyProps(new Map(Object.entries((JSON.parse(e.detail) as { replaced: Record<string, unknown> }).replaced))) };
     } else f = this.finalTally(hash, finalTallyProps(JSON.parse(r.entry_json) as TallySetEntry, r.as_of_height));
     if ('held' in f) throw new Error(`no confirmed final tally: ${f.held}`);
-    const next = plain(f.props);
-    // what readers see now, from the proved read
-    const current = plain(Object.fromEntries(Object.entries(f.props).map(([k, v]) => [k, v instanceof Uint8Array ? Uint8Array.from(Buffer.from(String(doc.data[k]), 'base64')) : doc.data[k]])));
-    const out: FinalCorrection = { govHash: hash, docId: doc.id, revision: doc.revision, current, next, result: 'unchanged' };
-    if (JSON.stringify(current) === JSON.stringify(next)) {
-      // also after a write that landed although it was interrupted: the archive catches up with Platform
-      if (opts.write) this.save('tally', hash, doc.id, doc.revision, f.props, doc.revision === rec.revision ? rec.published_at : nowS());
-      return out;
-    }
-    if (doc.revision !== rec.revision) throw new Error(`the archive has revision ${rec.revision} of ${doc.id}, Platform has ${doc.revision} with other numbers: not touching it`);
+    const onPlatform = docTallyProps(doc);
+    const out: FinalCorrection = { govHash: hash, docId: doc.id, revision: doc.revision, current: plain(onPlatform), next: plain(f.props), result: 'unchanged' };
+    const same = canonical(onPlatform, VOLATILE.tally) === canonical(f.props, VOLATILE.tally);
+    if (!same && doc.revision !== rec.revision) throw new Error(`the archive has revision ${rec.revision} of ${doc.id}, Platform has ${doc.revision} with other numbers: not touching it`);
+    // the archive catches up with Platform, also when an earlier write landed although it failed or was interrupted
+    if (opts.write) this.save('tally', hash, doc.id, doc.revision, onPlatform, rec.published_at);
+    if (same) return out;
     if (!opts.write) return { ...out, result: 'dry-run' };
     // before the write, so an interrupted one can be undone too
-    if (!opts.restore) recordEvent(this.db, 'final-tally-correction', { govHash: hash, docId: doc.id, revision: doc.revision, replaced: current });
+    if (!opts.restore) recordEvent(this.db, 'final-tally-correction', { govHash: hash, docId: doc.id, revision: doc.revision, replaced: out.current });
     const result = await this.writeFinal(hash, f, 0);
     return { ...out, result, revision: this.record('tally', hash)!.revision };
   }

@@ -494,7 +494,8 @@ for the proposal, or when Platform's revision is not the archive's.
 
 **Cost.** About 0.00003 DASH: per-proposal `tally` replaces cost 2.3 to 3.4 million credits on testnet (10^11 credits = 1 DASH).
 
-**Rollback.** `correct-final $HASH --restore --write` puts the earlier numbers back, as a new revision at the same cost. Platform
+**Rollback.** `correct-final $HASH --restore --write` puts the earlier numbers back, as a new revision at the same cost. After
+an interrupted write it can refuse ("not touching it"): run `correct-final $HASH --write` first, which records what landed. Platform
 keeps no way to lower a revision. The added archive record is a correct one and can stay.
 
 ### Governance resync (backfill)

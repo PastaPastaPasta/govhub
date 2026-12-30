@@ -10,7 +10,7 @@ import { latestSnapshot } from '../src/mnlist.ts';
 import { proposalView } from '../src/proposal.ts';
 import type { PlatformClient } from '../src/publish/platform.ts';
 import { finalTallyProps, Publisher } from '../src/publish/publisher.ts';
-import { compareWithCore, computeAll, storeTally, type ComputedTally, type CoreComparison } from '../src/tally.ts';
+import { compareWithCore, computeAll, storeTally, tallySetEntry, type ComputedTally, type CoreComparison } from '../src/tally.ts';
 import { FakePlatform, LEGACY, MAINNET, packed, type Schemas } from './fake-platform.ts';
 import { votesFixture } from './helpers.ts';
 import { FIXTURE_NOW, fixtureBridge, GOV_INFO } from './world.ts';
@@ -250,6 +250,20 @@ describe('final tally of a proposal that expired while its tally was held (mainn
     expect(w.doc()).toMatchObject({ revision: 2, data: { yesWeighted: BigInt(coreTally.weighted.yes), rank: 0n } });
   });
 
+  it('an archive restored from an old backup leaves a newer final tally on Platform alone', async () => {
+    const w = world();
+    w.block('agrees');
+    await w.publish();
+    const newer = finalTallyProps(tallySetEntry(coreTally), w.run.height + 500);
+    await w.fake.create('tally', newer);
+    w.expire();
+    const before = w.fake.writes.length;
+    expect((await w.publish()).adopted).toBe(1);
+    await w.publish();
+    expect(w.doc()).toMatchObject({ revision: 1, data: newer });
+    expect(w.fake.writes.slice(before).filter((x) => x.type === 'tally')).toEqual([]);
+  });
+
   it('PUBLISH_ON_MISMATCH=1 overrides the hold', async () => {
     const w = await heldThenExpired();
     w.cfg.publish.publishOnMismatch = true;
@@ -306,6 +320,25 @@ describe('final tally of a proposal that expired while its tally was held (mainn
       expect(w.fake.writes.length).toBe(before);
     });
 
+    it('a write that landed although it failed: the next command acts on what Platform has, in both directions', async () => {
+      const w = await wronglyPublished();
+      w.receive(missed);
+      const replace = w.fake.replace.bind(w.fake);
+      const failAfterLanding = () => {
+        w.fake.replace = async (...a) => (await replace(...a), Promise.reject(new Error('unexpected answer')));
+      };
+      failAfterLanding();
+      await expect(w.pub.correctFinal(prop.govHash, { write: true })).rejects.toThrow(/unexpected answer/);
+      w.fake.replace = replace;
+      expect(await w.pub.correctFinal(prop.govHash, { write: true, restore: true })).toMatchObject({ result: 'replaced', revision: 3 });
+      await w.pub.correctFinal(prop.govHash, { write: true });
+      failAfterLanding();
+      await expect(w.pub.correctFinal(prop.govHash, { write: true, restore: true })).rejects.toThrow(/unexpected answer/);
+      w.fake.replace = replace;
+      expect(await w.pub.correctFinal(prop.govHash, { write: true })).toMatchObject({ result: 'replaced', revision: 6 });
+      expect(w.doc()!.data.yesWeighted).toBe(BigInt(coreTally.weighted.yes));
+    });
+
     it('catches up with a write that landed before the archive recorded it, and can still be undone', async () => {
       const w = await wronglyPublished();
       w.receive(missed);
@@ -313,6 +346,7 @@ describe('final tally of a proposal that expired while its tally was held (mainn
       await w.pub.correctFinal(prop.govHash, { write: true });
       w.b.db.prepare("UPDATE platform_docs SET revision = ?, content_hash = ?, content_json = ? WHERE doc_type = 'tally'").run(rec.revision, rec.content_hash, rec.content_json);
       const before = w.fake.writes.length;
+      await expect(w.pub.correctFinal(prop.govHash, { write: true, restore: true })).rejects.toThrow(/not touching it/);
       expect(await w.pub.correctFinal(prop.govHash, { write: false })).toMatchObject({ result: 'unchanged', revision: 2 });
       expect(await w.pub.correctFinal(prop.govHash, { write: true })).toMatchObject({ result: 'unchanged', revision: 2 });
       expect(w.fake.writes.length).toBe(before);
