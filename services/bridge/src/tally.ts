@@ -10,7 +10,7 @@
 //  - candidate order: absolute yes desc, ties by proposal hash desc          governance/governance.cpp:1221-1226
 //  - budget fill: skip what does not fit, window [start-2h, end+2h] around an estimated SB time now + Δh * 2.62 min
 //                                                                            governance/signing.cpp:23, :58-104
-import { countVotes, VOTE_SIGNAL } from '@govhub/verify';
+import { countVotes, VOTE_SIGNAL, type TallySetEntry } from '@govhub/verify';
 import type { DB, GovObjectRow, VoteRow } from './archive/db.ts';
 import { nowS } from './log.ts';
 import type { LoadedMnList } from './mnlist.ts';
@@ -36,6 +36,23 @@ export interface ComputedTally {
   inNextBudget: boolean;
   margin: number;
   passing: boolean;
+}
+
+/** One proposal's entry in the packed tally set. */
+export function tallySetEntry(t: ComputedTally): TallySetEntry {
+  return {
+    govHash: t.govHash,
+    yesWeighted: t.weighted.yes,
+    noWeighted: t.weighted.no,
+    abstainWeighted: t.weighted.abstain,
+    yesCount: t.unweighted.yes,
+    noCount: t.unweighted.no,
+    abstainCount: t.unweighted.abstain,
+    voteSetHash: t.voteSetHash,
+    rank: t.rank,
+    inNextBudget: t.inNextBudget,
+    margin: Math.max(-2147483648, Math.min(2147483647, t.margin)),
+  };
 }
 
 /** The masternode key ("<collateral txid>-<n>") a vote belongs to. */
@@ -299,6 +316,7 @@ export function compareWithCore(t: Pick<ComputedTally, 'govHash' | 'counted' | '
 /** Stores a tally row unless the latest stored row for the proposal has identical content. Returns true if stored. */
 export function storeTally(db: DB, t: ComputedTally, cmp: CoreComparison | null): boolean {
   const last = db.prepare('SELECT * FROM tallies WHERE gov_hash = ? ORDER BY id DESC LIMIT 1').get(t.govHash) as any;
+  const mismatch = cmp && !cmp.match ? JSON.stringify({ core: cmp.core, bridge: cmp.bridge, missingSigned: cmp.missingSigned.length, extra: cmp.extra.length, missingSample: cmp.missingSigned.slice(0, 20), extraSample: cmp.extra.slice(0, 20) }) : null;
   const same =
     last &&
     last.vote_set_hash === t.voteSetHash &&
@@ -308,7 +326,9 @@ export function storeTally(db: DB, t: ComputedTally, cmp: CoreComparison | null)
     last.rank === t.rank &&
     last.in_next_budget === (t.inNextBudget ? 1 : 0) &&
     last.margin === t.margin &&
-    last.core_match === (cmp ? (cmp.match ? 1 : 0) : null);
+    last.core_match === (cmp ? (cmp.match ? 1 : 0) : null) &&
+    // while the bridge misses votes, Core's side can move alone: the record has to keep what Core last counted (publish/final.ts)
+    last.mismatch === mismatch;
   if (same) return false;
   db.prepare(
     `INSERT INTO tallies(gov_hash, as_of_height, list_hash, computed_at, yes_weighted, no_weighted, abstain_weighted, yes_count, no_count, abstain_count,
@@ -335,7 +355,7 @@ export function storeTally(db: DB, t: ComputedTally, cmp: CoreComparison | null)
     cmp?.core.abstain ?? null,
     cmp?.core.absoluteYes ?? null,
     cmp ? (cmp.match ? 1 : 0) : null,
-    cmp && !cmp.match ? JSON.stringify({ core: cmp.core, bridge: cmp.bridge, missingSigned: cmp.missingSigned.length, extra: cmp.extra.length, missingSample: cmp.missingSigned.slice(0, 20), extraSample: cmp.extra.slice(0, 20) }) : null,
+    mismatch,
     null,
   );
   db.prepare('INSERT OR IGNORE INTO vote_sets(gov_hash, vote_set_hash, vote_hashes, created_at) VALUES (?, ?, ?, ?)').run(t.govHash, t.voteSetHash, JSON.stringify(t.counted.map((v) => v.hash).sort()), nowS());

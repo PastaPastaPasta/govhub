@@ -7,7 +7,8 @@
 // The deployed contract decides the shapes (PlatformClient reads its schemas at connect):
 //  - `talliesSet` present (mainnet gov.json, testnet after its update): every active tally goes into ONE packed document (pages of
 //    161), replaced at most every TALLY_PUBLISH_INTERVAL_S and only when an entry changed; a proposal that leaves the active set
-//    gets its final tally once, as a per-proposal `tally` document (rank 0, not in the next budget), for the Past list.
+//    gets its final tally once, as a per-proposal `tally` document (rank 0, not in the next budget), for the Past list: the last
+//    tally Core agreed with (final.ts), never an older published entry.
 //    Otherwise (an older testnet contract): one `tally` per proposal, as before.
 //  - `proposal.url` absent (mainnet gov.json): the slim proposal; url, payment address/amount and start are in dataHex only.
 import { createHash } from 'node:crypto';
@@ -15,8 +16,10 @@ import { bytesToHex, decodeTallySet, paginateTallySet, TALLY_SET_FIELDS, TALLY_S
 import type { DB, GovObjectRow, PlatformDocRow, TallySetEntryRow } from '../archive/db.ts';
 import type { BridgeConfig } from '../config.ts';
 import { errText, log, nowS } from '../log.ts';
+import { MnListCache } from '../mnlist.ts';
 import { proposalView } from '../proposal.ts';
-import type { ComputedTally, CoreComparison, TallyRun } from '../tally.ts';
+import { storeTally, tallySetEntry, type ComputedTally, type CoreComparison, type TallyRun } from '../tally.ts';
+import { endedTally, type EndedTally } from './final.ts';
 import { displayHashB64, displayHashBytes, type PlatformClient, type PlatformDoc } from './platform.ts';
 
 export type DocType = 'proposal' | 'tally' | 'talliesSet' | 'cycle';
@@ -27,6 +30,8 @@ export interface PublishSummary {
   unchanged: number;
   adopted: number;
   held: number;
+  /** Ended proposals whose final tally waits: Core did not agree with the last tally (final.ts). */
+  finalsHeld: number;
   failed: number;
   skipped: Array<{ type: DocType; key: string; reason: string }>;
   creditsBefore: string | null;
@@ -75,23 +80,6 @@ export function proposalProps(row: GovObjectRow, opts: { slim: boolean }): { pro
   return { props: { ...props, url: v.url, paymentAddress: v.paymentAddress, paymentAmount: BigInt(amount), startEpoch: BigInt(v.startEpoch) } };
 }
 
-/** One proposal's entry in the packed tally set. */
-export function tallySetEntry(t: ComputedTally): TallySetEntry {
-  return {
-    govHash: t.govHash,
-    yesWeighted: t.weighted.yes,
-    noWeighted: t.weighted.no,
-    abstainWeighted: t.weighted.abstain,
-    yesCount: t.unweighted.yes,
-    noCount: t.unweighted.no,
-    abstainCount: t.unweighted.abstain,
-    voteSetHash: t.voteSetHash,
-    rank: t.rank,
-    inNextBudget: t.inNextBudget,
-    margin: Math.max(-2147483648, Math.min(2147483647, t.margin)),
-  };
-}
-
 /** A `talliesSet` page document. */
 export function tallySetProps(page: number, asOfHeight: number, entries: readonly TallySetEntry[]): Record<string, unknown> {
   return { page: BigInt(page), asOfHeight: BigInt(asOfHeight), ...tallySetFields(entries) };
@@ -115,7 +103,7 @@ function entryTallyProps(e: TallySetEntry, asOfHeight: number): Record<string, u
   };
 }
 
-/** The final per-proposal `tally` of a proposal that left the active set: its last packed entry, rank 0, not in the next budget. */
+/** The final per-proposal `tally` of a proposal that left the active set: `e` with rank 0, not in the next budget. */
 export function finalTallyProps(e: TallySetEntry, asOfHeight: number): Record<string, unknown> {
   return entryTallyProps({ ...e, rank: 0, inNextBudget: false }, asOfHeight);
 }
@@ -148,6 +136,23 @@ export function retiredTallyProps(r: PlatformDocRow): Record<string, unknown> | 
     margin: big('margin'),
   };
 }
+
+/** A final tally ready to be written, with the recount to store first when the archive held no confirmed record of it. */
+interface FinalTally {
+  props: Record<string, unknown>;
+  recount?: { tally: ComputedTally; cmp: CoreComparison };
+}
+
+export interface FinalCorrection {
+  govHash: string;
+  docId: string;
+  revision: number;
+  current: Record<string, unknown>;
+  next: Record<string, unknown>;
+  result: 'dry-run' | Awaited<ReturnType<Publisher['upsert']>>;
+}
+
+const plain = (m: Map<string, unknown>): Record<string, unknown> => Object.fromEntries(m);
 
 export interface CycleValues {
   superblockHeight: number;
@@ -186,9 +191,13 @@ export class Publisher {
   readonly db: DB;
   readonly platform: PlatformClient;
   readonly cfg: BridgeConfig;
+  private readonly lists: MnListCache;
+  /** Held final tallies already logged, by proposal: a hold lasts until its votes are imported. */
+  private readonly loggedHolds = new Map<string, string>();
 
   constructor(db: DB, platform: PlatformClient, cfg: BridgeConfig) {
     this.db = db;
+    this.lists = new MnListCache(db);
     this.platform = platform;
     this.cfg = cfg;
   }
@@ -392,8 +401,49 @@ export class Publisher {
     return { ok, skipped };
   }
 
+  /**
+   * The final tally of an ended proposal, given what was last published for it: the last tally Core agreed with if that is newer
+   * (final.ts), `published` if nothing newer is known, or why it has to wait.
+   */
+  private finalTally(hash: string, published: Record<string, unknown>): FinalTally | { held: string } {
+    let last: EndedTally | null;
+    try {
+      last = endedTally(this.db, this.lists, hash, { asOfHeight: Number(published.asOfHeight), voteSetHash: bytesToHex(published.voteSetHash as Uint8Array) });
+    } catch (e) {
+      last = { held: errText(e) };
+    }
+    if (last && 'held' in last) return this.cfg.publish.publishOnMismatch ? { props: published } : last;
+    return last ? { props: finalTallyProps(last.entry, last.asOfHeight), recount: last.recount } : { props: published };
+  }
+
+  /** Writes a final tally, after storing the recount behind it (readers recount the document against the stored record). */
+  private async writeFinal(hash: string, f: FinalTally, minIntervalSec: number): ReturnType<Publisher['upsert']> {
+    if (f.recount) storeTally(this.db, f.recount.tally, f.recount.cmp);
+    return this.upsert('tally', hash, f.props, { minIntervalSec });
+  }
+
+  /**
+   * Corrects a final tally this bridge already published from an outdated entry (`bridge correct-final`). Without `write` nothing is
+   * written, to Platform or the archive. `restore` goes back to the last packed entry, which is what was published before.
+   */
+  async correctFinal(hash: string, opts: { write: boolean; restore?: boolean }): Promise<FinalCorrection> {
+    const r = this.db.prepare('SELECT * FROM tally_set_entries WHERE contract_id = ? AND gov_hash = ?').get(this.platform.contractId, hash) as TallySetEntryRow | undefined;
+    const rec = this.record('tally', hash);
+    if (!r || r.finalized_at === null || !rec) throw new Error(`no final tally of ${hash} published by this bridge: nothing to correct`);
+    const doc = await this.lookup('tally', hash);
+    if (!doc || doc.id !== rec.doc_id || doc.revision !== rec.revision) throw new Error(`the archive has document ${rec.doc_id} revision ${rec.revision}, Platform has ${doc ? `${doc.id} revision ${doc.revision}` : 'none'}: not touching it`);
+    const published = finalTallyProps(JSON.parse(r.entry_json) as TallySetEntry, r.as_of_height);
+    const f = opts.restore ? { props: published } : this.finalTally(hash, published);
+    if ('held' in f) throw new Error(`no confirmed final tally: ${f.held}`);
+    const out: FinalCorrection = { govHash: hash, docId: doc.id, revision: doc.revision, current: plain(new Map(JSON.parse(rec.content_json) as Array<[string, unknown]>)), next: plain(new Map(JSON.parse(canonical(f.props)) as Array<[string, unknown]>)), result: 'unchanged' };
+    if (rec.content_hash === contentHash(canonical(f.props, VOLATILE.tally))) return out;
+    if (!opts.write) return { ...out, result: 'dry-run' };
+    const result = await this.writeFinal(hash, f, 0);
+    return { ...out, result, revision: this.record('tally', hash)!.revision };
+  }
+
   async publish(run: TallyRun, comparisons: Map<string, CoreComparison>, cycles: CycleValues[], opts: { force?: boolean } = {}): Promise<PublishSummary> {
-    const s: PublishSummary = { created: 0, replaced: 0, unchanged: 0, adopted: 0, held: 0, failed: 0, skipped: [], creditsBefore: null, creditsAfter: null };
+    const s: PublishSummary = { created: 0, replaced: 0, unchanged: 0, adopted: 0, held: 0, finalsHeld: 0, failed: 0, skipped: [], creditsBefore: null, creditsAfter: null };
     try {
       s.creditsBefore = (await this.platform.balance()).toString();
     } catch (e) {
@@ -466,7 +516,8 @@ export class Publisher {
 
     // 2b. proposals that left the active set: their final tally stays on Platform as a per-proposal `tally` document (rank 0, not in
     // the next budget, so Platform does not show a stale "will be funded"), written once. Packed era: from the proposal's last
-    // published entry; a per-proposal document from before (older contracts) is retired the same way.
+    // published entry; a per-proposal document from before (older contracts) is retired the same way. Either is only the starting
+    // point: `finalTally` replaces it with a newer tally, or holds it.
     const active = new Set(run.tallies.map((t) => t.govHash));
     const finals = new Map<string, Record<string, unknown>>();
     const tallyHeight = (r: PlatformDocRow | undefined) => (r ? Number(new Map(JSON.parse(r.content_json) as Array<[string, unknown]>).get('asOfHeight') ?? -1) : -1);
@@ -485,11 +536,20 @@ export class Publisher {
     }
     const markFinalized = this.db.prepare('UPDATE tally_set_entries SET finalized_at = ? WHERE contract_id = ? AND gov_hash = ?');
     // Only for proposals on Platform, and a bounded number per run: no archive loss or bad page fans out into a burst of paid writes.
-    const due = [...finals].filter(([hash]) => this.record('proposal', hash));
+    const due: Array<[string, FinalTally]> = [];
+    for (const [hash, published] of finals) {
+      if (!this.record('proposal', hash)) continue;
+      const f = this.finalTally(hash, published);
+      if ('held' in f) {
+        s.finalsHeld++;
+        if (this.loggedHolds.get(hash) !== f.held) log.error('final tally held back: the last tally of an ended proposal is not confirmed by Core', { hash, reason: f.held });
+        this.loggedHolds.set(hash, f.held);
+      } else due.push([hash, f]);
+    }
     if (due.length > MAX_FINALS_PER_RUN) log.warn('more final tallies due than one run writes: the rest follow on the next runs', { due: due.length, max: MAX_FINALS_PER_RUN });
-    for (const [hash, props] of due.slice(0, MAX_FINALS_PER_RUN)) {
+    for (const [hash, f] of due.slice(0, MAX_FINALS_PER_RUN)) {
       try {
-        const res = await this.upsert('tally', hash, props, { minIntervalSec: tallyInterval });
+        const res = await this.writeFinal(hash, f, tallyInterval);
         if (res === 'throttled') continue;
         count(res);
         markFinalized.run(nowS(), this.platform.contractId, hash);
