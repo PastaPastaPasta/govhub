@@ -19,7 +19,7 @@ import { errText, log, nowS } from '../log.ts';
 import { MnListCache } from '../mnlist.ts';
 import { proposalView } from '../proposal.ts';
 import { storeTally, tallySetEntry, type ComputedTally, type CoreComparison, type TallyRun } from '../tally.ts';
-import { endedTally, type EndedTally } from './final.ts';
+import { endedTally, type EndedTally, type Recount } from './final.ts';
 import { displayHashB64, displayHashBytes, type PlatformClient, type PlatformDoc } from './platform.ts';
 
 export type DocType = 'proposal' | 'tally' | 'talliesSet' | 'cycle';
@@ -140,7 +140,7 @@ export function retiredTallyProps(r: PlatformDocRow): Record<string, unknown> | 
 /** A final tally ready to be written, with the recount to store first when the archive held no confirmed record of it. */
 interface FinalTally {
   props: Record<string, unknown>;
-  recount?: { tally: ComputedTally; cmp: CoreComparison };
+  recount?: Recount;
 }
 
 export interface FinalCorrection {
@@ -152,7 +152,9 @@ export interface FinalCorrection {
   result: 'dry-run' | Awaited<ReturnType<Publisher['upsert']>>;
 }
 
-const plain = (m: Map<string, unknown>): Record<string, unknown> => Object.fromEntries(m);
+/** Document fields as text and booleans, bytes as hex, sorted by name: comparable and printable. */
+const plain = (props: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.keys(props).sort().map((k) => [k, props[k] instanceof Uint8Array ? bytesToHex(props[k]) : typeof props[k] === 'boolean' ? props[k] : String(props[k])]));
 
 export interface CycleValues {
   superblockHeight: number;
@@ -431,12 +433,20 @@ export class Publisher {
     const rec = this.record('tally', hash);
     if (!r || r.finalized_at === null || !rec) throw new Error(`no final tally of ${hash} published by this bridge: nothing to correct`);
     const doc = await this.lookup('tally', hash);
-    if (!doc || doc.id !== rec.doc_id || doc.revision !== rec.revision) throw new Error(`the archive has document ${rec.doc_id} revision ${rec.revision}, Platform has ${doc ? `${doc.id} revision ${doc.revision}` : 'none'}: not touching it`);
+    if (!doc || doc.id !== rec.doc_id) throw new Error(`the archive has document ${rec.doc_id}, Platform has ${doc?.id ?? 'none'}: not touching it`);
     const published = finalTallyProps(JSON.parse(r.entry_json) as TallySetEntry, r.as_of_height);
     const f = opts.restore ? { props: published } : this.finalTally(hash, published);
     if ('held' in f) throw new Error(`no confirmed final tally: ${f.held}`);
-    const out: FinalCorrection = { govHash: hash, docId: doc.id, revision: doc.revision, current: plain(new Map(JSON.parse(rec.content_json) as Array<[string, unknown]>)), next: plain(new Map(JSON.parse(canonical(f.props)) as Array<[string, unknown]>)), result: 'unchanged' };
-    if (rec.content_hash === contentHash(canonical(f.props, VOLATILE.tally))) return out;
+    const next = plain(f.props);
+    // what readers see now, from the proved read
+    const current = plain(Object.fromEntries(Object.entries(f.props).map(([k, v]) => [k, v instanceof Uint8Array ? Uint8Array.from(Buffer.from(String(doc.data[k]), 'base64')) : doc.data[k]])));
+    const out: FinalCorrection = { govHash: hash, docId: doc.id, revision: doc.revision, current, next, result: 'unchanged' };
+    if (JSON.stringify(current) === JSON.stringify(next)) {
+      // also after a write that landed although it was interrupted: the archive catches up with Platform
+      if (opts.write) this.save('tally', hash, doc.id, doc.revision, f.props, doc.revision === rec.revision ? rec.published_at : nowS());
+      return out;
+    }
+    if (doc.revision !== rec.revision) throw new Error(`the archive has revision ${rec.revision} of ${doc.id}, Platform has ${doc.revision} with other numbers: not touching it`);
     if (!opts.write) return { ...out, result: 'dry-run' };
     const result = await this.writeFinal(hash, f, 0);
     return { ...out, result, revision: this.record('tally', hash)!.revision };

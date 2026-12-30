@@ -450,8 +450,9 @@ because the database is locked, nothing was imported: run it again. A second bri
 Import before the proposal ends if you can. Core deletes an expired proposal with its votes after about ten minutes, and
 `coreMismatches` no longer counts it. `.publish.last.finalsHeld` does: the number of ended proposals whose final tally
 waits for such votes (`docker compose logs bridge | grep "final tally held back"` names them). A `governance.dat` written
-before the proposal was deleted still has them. The bridge publishes the final tally by itself
-after the import.
+before the proposal was deleted still has them. The bridge publishes the final tally by itself after the import. Not
+counted: a proposal whose tally was never published before it ended (it gets no final tally), and votes cast while the
+bridge was down until after the proposal was deleted (its last tally before that is published).
 
 ### Correcting a published final tally
 
@@ -464,7 +465,9 @@ mutable and only the bridge identity can write it, so the document can be replac
 | Published, revision 1 | 220/61/1 | 2589549 | -158 | `17c8c5dd…` |
 | Correction | 325/61/0 | 2594502 | -59 | `cc829f1c…` |
 
-1. The archive needs the missing votes (for the known case they were imported on 2026-12-26). Take a backup (section 6).
+1. Deploy a version with `correct-final` to that bridge (section 7, service `bridge-mainnet`), then back up its archive with
+   `BACKUP_SERVICE=bridge-mainnet deploy/scripts/backup.sh /opt/govhub-mainnet-backups 30`, from the repository root. The
+   archive needs the missing votes: for the known case they were imported on 2026-12-26.
 2. Dry run. It writes nothing to Platform and changes no tally. `next` must show the numbers expected, `result` is `dry-run`:
 
    ```sh
@@ -472,7 +475,8 @@ mutable and only the bridge identity can write it, so the document can be replac
    docker compose exec -T bridge-mainnet node bin/bridge.mjs correct-final $HASH
    ```
 
-3. Write it. `result` is `replaced` and `revision` one higher. If it fails, repeat the dry run before trying again:
+3. Write it. `result` is `replaced` and `revision` one higher. If it fails or is interrupted, run
+   the dry run first (`unchanged`: the write did land, and running this again records it):
 
    ```sh
    docker compose exec -T bridge-mainnet node bin/bridge.mjs correct-final $HASH --write

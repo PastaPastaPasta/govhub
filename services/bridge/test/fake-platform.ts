@@ -38,7 +38,7 @@ export class FakePlatform {
     }
     const key = field === 'superblockHeight' || field === 'page' ? String(value) : Buffer.from(String(value), 'base64').toString('hex');
     const d = this.docs.get(`${type}:${key}`);
-    return d ? [{ id: d.id, revision: d.revision, data: d.data }] : [];
+    return d ? [{ id: d.id, revision: d.revision, data: this.json(d.data) }] : [];
   }
   /** What a proved read renders: byte arrays base64, integers as numbers. */
   private json(data: Record<string, unknown>): Record<string, unknown> {

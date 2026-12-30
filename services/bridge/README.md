@@ -211,11 +211,12 @@ missing Core comparison leaves the whole set as it is that run. Only a stored ru
 (`TallyRun.persisted`). Final tallies: only for proposals on Platform, at most `MAX_FINALS_PER_RUN` (10) a run. A fresh
 archive adopts only `talliesSet` pages its own identity owns, and remembers only entries of proposals it knows. When a proposal leaves the active set its final tally (`rank` 0,
 `inNextBudget` false) is written once as a per-proposal `tally` for the Past list; a `tally` from before the update is
-replaced the same way. The final tally (`src/publish/final.ts`) is the last one Core agreed with, which can be newer than the
-last published entry. If Core disagreed when the proposal ended, the entry on hand dates from before the hold, so nothing is
-published: `publish.last.finalsHeld` in `/v1/status` counts it and the log says why. Once the missing votes are imported, the
-bridge recounts at the same block and masternode list, and publishes only if the counts and the vote set are exactly what Core
-reported then (a record keeps up to 20 missing and 20 extra vote hashes; with more, the final stays held). `cycle` (per superblock height): the next superblock (live, replaced as it fills, `estTime`
+replaced the same way. The final tally (`src/publish/final.ts`) is the last one compared with Core, which can be newer than the
+last published entry. The bridge counts it again from the archive, at the same block and masternode list, and publishes only
+if the counts and the vote set are exactly what Core reported then. If Core disagreed when the proposal ended, or votes arrived
+after the last comparison, nothing is published: `publish.last.finalsHeld` in `/v1/status` counts it and the log says why.
+Importing the missing votes settles the first kind (a record keeps up to 20 missing and 20 extra vote hashes; with more, the
+final stays held). The second stays held, because Core's count with those votes is not known. `cycle` (per superblock height): the next superblock (live, replaced as it fills, `estTime`
 ignored for change detection) and the last one with `paid` = trigger payments found in its coinbase. Hashes are stored in
 RPC/display byte order (contracts-v1 README). Restart-safe: without a local record the document is looked up on its
 unique index (G1/G5b/G8b/G6b, base64 `where` values, PV13 query rules) and adopted; a failed create re-queries before

@@ -11,7 +11,7 @@ import { proposalView } from '../src/proposal.ts';
 import type { PlatformClient } from '../src/publish/platform.ts';
 import { finalTallyProps, Publisher } from '../src/publish/publisher.ts';
 import { compareWithCore, computeAll, storeTally, type ComputedTally, type CoreComparison } from '../src/tally.ts';
-import { FakePlatform, MAINNET, packed } from './fake-platform.ts';
+import { FakePlatform, LEGACY, MAINNET, packed, type Schemas } from './fake-platform.ts';
 import { votesFixture } from './helpers.ts';
 import { FIXTURE_NOW, fixtureBridge, GOV_INFO } from './world.ts';
 
@@ -32,10 +32,10 @@ describe('final tally of a proposal that expired while its tally was held (mainn
     // the time of the recorded tallies: before the proposal ends (storeTally stamps the real time)
     b.db.prepare('UPDATE tallies SET computed_at = ?').run(FIXTURE_NOW);
     archive = b.db.serialize();
-  });
+  }, 60_000);
 
   /** A bridge that misses three of the votes Core holds on `prop` (the fixture's votes are each masternode's current one). */
-  function world(env: Record<string, string> = {}) {
+  function world(env: Record<string, string> = {}, schemas: Schemas = MAINNET) {
     const b = new Bridge(loadConfig({ PUBLISH: '0', CORE_NETWORK: 'mainnet' }), new Database(archive));
     const snap = latestSnapshot(b.db)!;
     b.ingest.height = snap.height;
@@ -45,7 +45,7 @@ describe('final tally of a proposal that expired while its tally was held (mainn
     // the fixture list is a subset, so its threshold differs from the recorded one
     b.lastRun.coreThreshold = b.lastRun.threshold;
     const cfg = loadConfig({ GOV_CONTRACT_ID: 'x', BRIDGE_IDENTITY_KEY_FILE: '/dev/null', MIN_COLLATERAL_CONFS: '6', TALLY_PUBLISH_INTERVAL_S: '0', ...env });
-    const fake = new FakePlatform(MAINNET);
+    const fake = new FakePlatform(schemas);
     const pub = new Publisher(b.db, fake as unknown as PlatformClient, cfg);
     const coreSet = new Set(coreTally.counted.map((v) => v.hash));
     const comparisons = new Map<string, CoreComparison>();
@@ -160,17 +160,77 @@ describe('final tally of a proposal that expired while its tally was held (mainn
     expect(w.doc()!.data).toMatchObject({ yesWeighted: BigInt(coreTally.weighted.yes), noWeighted: BigInt(coreTally.weighted.no), rank: 0n });
   });
 
-  it('votes counted before the end that Core was never asked about hold the final tally; records after the end do not', async () => {
+  it.each([
+    ['no later record (a restart: the proposal is gone before the first tally)', null],
+    ['a later record made after the end', 700],
+    ['a later record made before the end', -600],
+  ])('votes that arrived after the last comparison with Core hold the final tally: %s', async (_name, afterEnd) => {
     const w = world();
     w.block('agrees');
     await w.publish();
-    w.receive([early!]);
-    w.block('gone');
+    w.receive([early!, ...missed]);
+    if (afterEnd !== null) w.block('gone', w.end + afterEnd);
     w.expire();
     expect((await w.publish()).finalsHeld).toBe(1);
-    // the same record, made after the end: Core takes no votes then
-    w.b.db.prepare('UPDATE tallies SET computed_at = ? WHERE id = (SELECT MAX(id) FROM tallies)').run(w.end + 1);
-    expect([(await w.publish()).finalsHeld, w.doc()?.revision]).toEqual([0, 1]);
+    expect(w.doc()).toBeUndefined();
+  });
+
+  it('a re-stamped entry with no newer votes is final at the height it was published at', async () => {
+    const w = world();
+    w.block('agrees');
+    w.block('agrees'); // nothing changed: no second record
+    await w.publish();
+    const at = w.run.height;
+    w.block('gone', w.end + 670);
+    w.expire();
+    expect((await w.publish()).finalsHeld).toBe(0);
+    expect(w.doc()!.data).toMatchObject({ asOfHeight: BigInt(at), rank: 0n });
+  });
+
+  it('recounts a hold where the bridge also counted a vote Core had replaced', async () => {
+    const w = world();
+    // an older vote of the masternode whose current vote is missed
+    w.b.db.prepare(
+      `INSERT INTO votes SELECT 'old' || substr(hash, 4), raw_hex, parent_hash, collateral_txid, collateral_n, 2, signal, time - 1000, sig_hex, source, first_seen_height, first_seen_time, 'valid',
+         (SELECT voting_keyid FROM mn_list_entries e WHERE e.collateral_txid = v.collateral_txid AND e.collateral_n = v.collateral_n LIMIT 1), pro_tx_hash, checked_height
+       FROM (SELECT ? hash, ? raw_hex, ? parent_hash, ? collateral_txid, ? collateral_n, 1 signal, ? time, 'x' sig_hex, 'zmq' source, 1 first_seen_height, 1 first_seen_time, NULL pro_tx_hash, 1 checked_height) v`,
+    ).run(missedA!.hash, 'x', prop.govHash, missedA!.outpoint.txid, missedA!.outpoint.n, missedA!.time);
+    w.block('agrees');
+    await w.publish();
+    w.receive([early!]);
+    w.block('full');
+    expect(w.comparisons.get(prop.govHash)).toMatchObject({ match: false, missingSigned: missed.map((v) => v.hash).sort(), extra: [`old${missedA!.hash.slice(3)}`] });
+    w.expire();
+    expect((await w.publish()).finalsHeld).toBe(1);
+    w.receive(missed);
+    expect((await w.publish()).finalsHeld).toBe(0);
+    expect(w.doc()!.data.yesWeighted).toBe(BigInt(coreTally.weighted.yes));
+  });
+
+  it('stays held when Core counted more votes than a record keeps', async () => {
+    const w = world();
+    w.block('agrees');
+    await w.publish();
+    w.receive([early!, ...missed]);
+    const t = w.block('full');
+    const cmp = w.comparisons.get(prop.govHash)!;
+    storeTally(w.b.db, t, { ...cmp, match: false, missingSigned: Array.from({ length: 21 }, (_, i) => String(i).padStart(64, 'f')) });
+    w.expire();
+    expect((await w.publish()).finalsHeld).toBe(1);
+  });
+
+  it('an older contract (one tally per proposal): the held proposal\'s document is not turned into its final tally either', async () => {
+    const w = world({}, LEGACY);
+    w.block('agrees');
+    await w.publish();
+    w.receive([early!]);
+    w.block('full');
+    w.expire();
+    expect((await w.publish()).finalsHeld).toBe(1);
+    expect(w.doc()!.revision).toBe(1);
+    w.receive(missed);
+    expect((await w.publish()).finalsHeld).toBe(0);
+    expect(w.doc()).toMatchObject({ revision: 2, data: { yesWeighted: BigInt(coreTally.weighted.yes), rank: 0n } });
   });
 
   it('PUBLISH_ON_MISMATCH=1 overrides the hold', async () => {
@@ -225,6 +285,19 @@ describe('final tally of a proposal that expired while its tally was held (mainn
       const before = w.fake.writes.length;
       await expect(w.pub.correctFinal(prop.govHash, { write: true })).rejects.toThrow(/not touching it/);
       expect(w.fake.writes.length).toBe(before);
+    });
+
+    it('catches up with a write that landed before the archive recorded it, and can still be undone', async () => {
+      const w = await wronglyPublished();
+      w.receive(missed);
+      const rec = w.b.db.prepare("SELECT * FROM platform_docs WHERE doc_type = 'tally'").get() as { revision: number; content_hash: string; content_json: string };
+      await w.pub.correctFinal(prop.govHash, { write: true });
+      w.b.db.prepare("UPDATE platform_docs SET revision = ?, content_hash = ?, content_json = ? WHERE doc_type = 'tally'").run(rec.revision, rec.content_hash, rec.content_json);
+      const before = w.fake.writes.length;
+      expect(await w.pub.correctFinal(prop.govHash, { write: false })).toMatchObject({ result: 'unchanged', revision: 2 });
+      expect(await w.pub.correctFinal(prop.govHash, { write: true })).toMatchObject({ result: 'unchanged', revision: 2 });
+      expect(w.fake.writes.length).toBe(before);
+      expect(await w.pub.correctFinal(prop.govHash, { write: true, restore: true })).toMatchObject({ result: 'replaced', revision: 3 });
     });
   });
 });
