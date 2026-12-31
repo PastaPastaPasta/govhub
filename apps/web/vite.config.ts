@@ -1,7 +1,9 @@
 /// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { routePagesPlugin } from './scripts/route-pages.ts';
 
 /**
  * Strict CSP, injected into the built index.html only (the dev server needs inline scripts for
@@ -50,7 +52,7 @@ const EVO_SDK_ALIASES = [
 export default defineConfig({
   // GOVHUB_BASE is the URL prefix when served from a sub-path (e.g. GitHub Pages at /govhub/).
   base: process.env.GOVHUB_BASE ?? '/',
-  plugins: [react(), cspPlugin()],
+  plugins: [react(), cspPlugin(), routePagesPlugin(() => readFileSync(new URL('./src/main.tsx', import.meta.url), 'utf8'))],
   // not under Vitest (Node): raw init() would fetch the WASM from a file:// URL; no unit test initialises the SDK
   resolve: { alias: process.env.VITEST ? [] : EVO_SDK_ALIASES },
   worker: { format: 'es' },
